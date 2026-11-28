@@ -1,0 +1,17 @@
+meta {
+  name: No auth headers is 401 (negative)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/parcels/{{parcel_code}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("401", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

@@ -1,0 +1,9 @@
+external_id,name,phone,role,vehicle_plate,depot_name
+CRE-001,Joseph Kimani,+254700000002,vehicle_crew,KDA 123A,
+CRE-002,Amina Otieno,+254700000001,parcel_ops_manager,,Nairobi
+CRE-003,Faith Achieng,+254700000005,depot_handler,,Kisumu
+CRE-004,Peter Omondi,+254710000004,vehicle_crew,KDA 124B,
+CRE-005,Mary Wambui,+254710000005,vehicle_crew,KDA 125C,
+CRE-006,Samuel Kiptoo,+254710000006,vehicle_crew,KDA 126D,
+CRE-007,Anne Njeri,+254710000007,depot_handler,,Nakuru
+CRE-008,David Mwangi,+254710000008,vehicle_crew,KDA 127E,

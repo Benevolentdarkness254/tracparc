@@ -1,0 +1,11 @@
+appId: com.tracparc
+---
+# Public tracking — SMS deep-link target, no auth required.
+- launchApp
+- openLink: "tracparc://track/${CODE2}"
+- assertVisible: "public-track-screen"
+- assertVisible: "public-code"
+- assertVisible: "public-status"
+- assertVisible: "public-history"
+- assertVisible: "public-timeline"
+- assertVisible: "public-tracking"

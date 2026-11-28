@@ -1,0 +1,40 @@
+meta {
+  name: Replayed event is a duplicate (negative)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/events
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{role}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "events": [
+      {
+        "event_uuid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "parcel_id": {{parcel_id}},
+        "event_type": "price_confirmed",
+        "captured_at": "2026-11-18T09:00:00Z",
+        "payload": "{\"size_class\":\"small\",\"charge\":450}"
+      }
+    ]
+  }
+}
+
+tests {
+  test("duplicate flagged", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().results[0].duplicate).to.equal(true);
+  });
+}

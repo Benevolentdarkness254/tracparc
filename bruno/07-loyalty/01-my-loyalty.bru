@@ -1,0 +1,28 @@
+meta {
+  name: My loyalty
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/my/loyalty
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: 3
+  X-Sacco-Id: {{saccoId}}
+  X-Role: sender
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("200 loyalty state", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b).to.have.property("points");
+    expect(b).to.have.property("tier");
+    expect(b).to.have.property("entries");
+  });
+}

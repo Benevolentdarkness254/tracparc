@@ -1,0 +1,27 @@
+meta {
+  name: Verify OTP (negative — headless code is a placeholder)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/auth/otp/verify
+  body: json
+  auth: none
+}
+
+body:json {
+  { "phone": "{{phone}}", "code": "{{otp_code}}" }
+}
+
+tests {
+  // A real OTP code is random and only logged when TRACPARC_DEV_AUTH=true;
+  // in production it is never logged, so a headless suite cannot supply it.
+  // Tokens are therefore minted via auth/03-refresh using the known refresh
+  // token seeded by tests/fixtures/seed.sql. Here we assert the endpoint's
+  // contract for a wrong/placeholder code: 401 with "invalid code".
+  test("401 invalid code for placeholder", function () {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().error).to.equal("invalid code");
+  });
+}

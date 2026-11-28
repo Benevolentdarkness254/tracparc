@@ -1,0 +1,24 @@
+meta {
+  name: Wrong role for import is 403 (negative)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/import/vehicles?source=file&dry_run=1
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: 2
+  X-Sacco-Id: {{saccoId}}
+  X-Role: vehicle_crew
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("403", function () {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

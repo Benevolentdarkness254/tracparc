@@ -1,0 +1,5 @@
+external_id,origin,destination,stages
+RTE-001,Nairobi,Kisumu,"[""Nakuru"",""Kericho""]"
+RTE-002,Nairobi,Eldoret,"[""Nakuru"",""Kakamega""]"
+RTE-003,Kisumu,Nairobi,"[""Kericho"",""Nakuru""]"
+RTE-004,Nairobi,Mombasa,"[""Voi"",""Mariakani""]"

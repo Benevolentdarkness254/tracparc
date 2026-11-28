@@ -1,0 +1,21 @@
+meta {
+  name: Public tracking (journey + GPS)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/v1/track/{{parcel_code}}/tracking
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 journey projection", function () {
+    expect(res.getStatus()).to.equal(200);
+    const t = res.getBody().tracking;
+    expect(t).to.have.property("milestones");
+    expect(t).to.have.property("index");
+    expect(t).to.have.property("location_source");
+  });
+}

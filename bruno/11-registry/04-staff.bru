@@ -1,0 +1,28 @@
+meta {
+  name: Registry read - staff
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/v1/staff
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: parcel_ops_manager
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("200 active mirror", function () {
+    expect(res.getStatus()).to.equal(200);
+    // The /v1/staff read alias maps to the internal "crew" registry domain;
+    // the handler reports that domain name in the response.
+    expect(res.getBody()).to.have.property("domain", "crew");
+    expect(res.getBody()).to.have.property("rows");
+  });
+}

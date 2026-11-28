@@ -1,0 +1,22 @@
+meta {
+  name: Request OTP
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/auth/otp
+  body: json
+  auth: none
+}
+
+body:json {
+  { "phone": "{{phone}}" }
+}
+
+tests {
+  test("202 accepted", function () {
+    expect(res.getStatus()).to.equal(202);
+    expect(res.getBody()).to.have.property("status", "code sent");
+  });
+}

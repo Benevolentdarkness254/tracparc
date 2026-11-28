@@ -1,0 +1,27 @@
+meta {
+  name: Refresh session (rotates)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/v1/auth/refresh
+  body: json
+  auth: none
+}
+
+body:json {
+  { "refresh_token": "{{refresh_token}}" }
+}
+
+tests {
+  test("200 rotates the pair", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b).to.have.property("access_token");
+    expect(b).to.have.property("refresh_token");
+    expect(b.refresh_token).to.not.equal(bru.getEnvVar("refresh_token"));
+    bru.setEnvVar("access_token", b.access_token);
+    bru.setEnvVar("refresh_token", b.refresh_token);
+  });
+}

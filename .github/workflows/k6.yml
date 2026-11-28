@@ -1,0 +1,39 @@
+name: K6 load tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'K6 scenario to run'
+        required: true
+        default: latency
+        type: choice
+        options: [latency, rate-limit, user-simulation, all]
+  schedule:
+    # Nightly load run against a deployed environment.
+    - cron: '17 2 * * *'
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    # K6 is consumed as a Docker image here; never installed into the runner.
+    container:
+      image: grafana/k6:latest
+      options: --entrypoint=""
+    env:
+      K6_BASE_URL: ${{ vars.K6_BASE_URL || 'http://localhost:8080' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Latency (ramping VUs, p95/p99 thresholds)
+        if: inputs.scenario == 'latency' || inputs.scenario == '' || github.event_name == 'schedule'
+        run: k6 run tests/k6/latency.js
+
+      - name: User simulation (arrival-rate journey)
+        if: inputs.scenario == 'user-simulation' || inputs.scenario == '' || github.event_name == 'schedule'
+        run: k6 run tests/k6/user-simulation.js
+
+      - name: Rate limiting (limiter ENABLED, isolated)
+        # Runs with TRACPARC_RATE_LIMIT_DISABLE unset on the target.
+        if: inputs.scenario == 'rate-limit' || inputs.scenario == 'all'
+        run: k6 run tests/k6/rate-limit.js

@@ -1,0 +1,24 @@
+meta {
+  name: Non-ops CRM is 403 (negative)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/v1/crm/customers/+254700000004
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: 3
+  X-Sacco-Id: {{saccoId}}
+  X-Role: sender
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("403", function () {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

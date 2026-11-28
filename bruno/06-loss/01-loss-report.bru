@@ -1,0 +1,29 @@
+meta {
+  name: Loss report (full custody evidence)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/parcels/{{parcel_code}}/loss-report
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{role}}
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("200 with actor identity + provenance", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b).to.have.property("parcel");
+    expect(b).to.have.property("timeline");
+    expect(b).to.have.property("source");
+    if (b.timeline.length) expect(b.timeline[0]).to.have.property("actor_role");
+  });
+}

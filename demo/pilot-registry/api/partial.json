@@ -1,0 +1,87 @@
+{
+  "sacco": "Umoja Shuttle",
+  "source_system": "Umoja Shuttle registry (fictional demo)",
+  "partial": true,
+  "note": "Deliberately partial (~half) and slightly stale vs the full workbook/CSVs. Read-only — never write back.",
+  "depots": [
+    {
+      "external_id": "DEP-001",
+      "name": "Nairobi"
+    },
+    {
+      "external_id": "DEP-002",
+      "name": "Nakuru"
+    }
+  ],
+  "routes": [
+    {
+      "external_id": "RTE-001",
+      "origin": "Nairobi",
+      "destination": "Kisumu",
+      "stages": [
+        "Nakuru",
+        "Kericho"
+      ]
+    },
+    {
+      "external_id": "RTE-002",
+      "origin": "Nairobi",
+      "destination": "Eldoret",
+      "stages": [
+        "Nakuru",
+        "Kakamega"
+      ]
+    }
+  ],
+  "vehicles": [
+    {
+      "external_id": "VEH-001",
+      "plate": "KDA 123A",
+      "capacity_kg": 800
+    },
+    {
+      "external_id": "VEH-002",
+      "plate": "KDA 124B",
+      "capacity_kg": 800
+    },
+    {
+      "external_id": "VEH-003",
+      "plate": "KDA 125C",
+      "capacity_kg": 1000
+    }
+  ],
+  "crew": [
+    {
+      "external_id": "CRE-001",
+      "name": "Joseph Kimani",
+      "phone": "+254700000002",
+      "role": "vehicle_crew",
+      "vehicle_plate": "KDA 123A",
+      "depot_name": ""
+    },
+    {
+      "external_id": "CRE-002",
+      "name": "Amina Otieno",
+      "phone": "+254700000001",
+      "role": "parcel_ops_manager",
+      "vehicle_plate": "",
+      "depot_name": "Nairobi"
+    },
+    {
+      "external_id": "CRE-003",
+      "name": "Faith Achieng",
+      "phone": "+254700000005",
+      "role": "depot_handler",
+      "vehicle_plate": "",
+      "depot_name": "Kisumu"
+    },
+    {
+      "external_id": "CRE-004",
+      "name": "Peter Omondi",
+      "phone": "+254710000099",
+      "role": "vehicle_crew",
+      "vehicle_plate": "KDA 124B",
+      "depot_name": ""
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "_meta": {
+    "sacco": "Umoja Shuttle",
+    "sacco_id": 1,
+    "description": "Fictional pilot SACCO registry — FULL superset. The API slice (api/partial.json) is generated from this with deliberate omissions and stale values, so the importer demo can show partial pulls, real updates and staleness. Never write back to this source.",
+    "generated_by": "generate.py",
+    "external_id_scheme": "<domain prefix>-NNN, stable across API and file"
+  },
+  "depots": [
+    { "external_id": "DEP-001", "name": "Nairobi" },
+    { "external_id": "DEP-002", "name": "Nakuru" },
+    { "external_id": "DEP-003", "name": "Kericho" },
+    { "external_id": "DEP-004", "name": "Kisumu" }
+  ],
+  "routes": [
+    { "external_id": "RTE-001", "origin": "Nairobi", "destination": "Kisumu", "stages": ["Nakuru", "Kericho"] },
+    { "external_id": "RTE-002", "origin": "Nairobi", "destination": "Eldoret", "stages": ["Nakuru", "Kakamega"] },
+    { "external_id": "RTE-003", "origin": "Kisumu", "destination": "Nairobi", "stages": ["Kericho", "Nakuru"] },
+    { "external_id": "RTE-004", "origin": "Nairobi", "destination": "Mombasa", "stages": ["Voi", "Mariakani"] }
+  ],
+  "vehicles": [
+    { "external_id": "VEH-001", "plate": "KDA 123A", "capacity_kg": 900 },
+    { "external_id": "VEH-002", "plate": "KDA 124B", "capacity_kg": 800 },
+    { "external_id": "VEH-003", "plate": "KDA 125C", "capacity_kg": 1000 },
+    { "external_id": "VEH-004", "plate": "KDA 126D", "capacity_kg": 1200 },
+    { "external_id": "VEH-005", "plate": "KDA 127E", "capacity_kg": 900 },
+    { "external_id": "VEH-006", "plate": "KDA 128F", "capacity_kg": 750 }
+  ],
+  "crew": [
+    { "external_id": "CRE-001", "name": "Joseph Kimani", "phone": "+254700000002", "role": "vehicle_crew", "vehicle_plate": "KDA 123A", "depot_name": "" },
+    { "external_id": "CRE-002", "name": "Amina Otieno", "phone": "+254700000001", "role": "parcel_ops_manager", "vehicle_plate": "", "depot_name": "Nairobi" },
+    { "external_id": "CRE-003", "name": "Faith Achieng", "phone": "+254700000005", "role": "depot_handler", "vehicle_plate": "", "depot_name": "Kisumu" },
+    { "external_id": "CRE-004", "name": "Peter Omondi", "phone": "+254710000004", "role": "vehicle_crew", "vehicle_plate": "KDA 124B", "depot_name": "" },
+    { "external_id": "CRE-005", "name": "Mary Wambui", "phone": "+254710000005", "role": "vehicle_crew", "vehicle_plate": "KDA 125C", "depot_name": "" },
+    { "external_id": "CRE-006", "name": "Samuel Kiptoo", "phone": "+254710000006", "role": "vehicle_crew", "vehicle_plate": "KDA 126D", "depot_name": "" },
+    { "external_id": "CRE-007", "name": "Anne Njeri", "phone": "+254710000007", "role": "depot_handler", "vehicle_plate": "", "depot_name": "Nakuru" },
+    { "external_id": "CRE-008", "name": "David Mwangi", "phone": "+254710000008", "role": "vehicle_crew", "vehicle_plate": "KDA 127E", "depot_name": "" }
+  ],
+  "rates": [
+    { "external_id": "RATE-001", "destination": "Nakuru", "size_class": "small", "fee": 250 },
+    { "external_id": "RATE-002", "destination": "Nakuru", "size_class": "medium", "fee": 400 },
+    { "external_id": "RATE-003", "destination": "Nakuru", "size_class": "large", "fee": 600 },
+    { "external_id": "RATE-004", "destination": "Kisumu", "size_class": "small", "fee": 450 },
+    { "external_id": "RATE-005", "destination": "Kisumu", "size_class": "medium", "fee": 700 },
+    { "external_id": "RATE-006", "destination": "Kisumu", "size_class": "large", "fee": 1000 },
+    { "external_id": "RATE-007", "destination": "Eldoret", "size_class": "small", "fee": 350 },
+    { "external_id": "RATE-008", "destination": "Eldoret", "size_class": "medium", "fee": 550 },
+    { "external_id": "RATE-009", "destination": "Eldoret", "size_class": "large", "fee": 850 },
+    { "external_id": "RATE-010", "destination": "Mombasa", "size_class": "small", "fee": 600 },
+    { "external_id": "RATE-011", "destination": "Mombasa", "size_class": "medium", "fee": 950 },
+    { "external_id": "RATE-012", "destination": "Mombasa", "size_class": "large", "fee": 1400 }
+  ],
+  "conflict_demo": {
+    "_note": "Separate optional CSV (csv/demo-conflict-crew.csv) to exercise the REVIEW QUEUE on demand. Row CRE-009 reuses Joseph's phone (CRE-001) under a different external_id → phone dedupe collision, never a silent merge.",
+    "crew": [
+      { "external_id": "CRE-009", "name": "Joseph K. (duplicate record)", "phone": "+254700000002", "role": "vehicle_crew", "vehicle_plate": "KDA 124B", "depot_name": "" }
+    ]
+  }
+}

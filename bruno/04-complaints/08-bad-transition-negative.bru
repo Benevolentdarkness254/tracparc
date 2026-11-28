@@ -1,0 +1,29 @@
+meta {
+  name: Illegal transition is 400 (negative)
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/v1/complaints/{{complaint_id}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: parcel_ops_manager
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  { "action": "close", "resolution": "double close" }
+}
+
+tests {
+  test("400 on already-closed", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

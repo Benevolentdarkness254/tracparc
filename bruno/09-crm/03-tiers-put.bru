@@ -1,0 +1,36 @@
+meta {
+  name: Put loyalty tiers (ops, whole ladder)
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/v1/crm/tiers
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: parcel_ops_manager
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "tiers": [
+      { "tier": "standard", "min_parcels": 0, "discount_pct": 0 },
+      { "tier": "silver", "min_parcels": 10, "discount_pct": 5 },
+      { "tier": "gold", "min_parcels": 30, "discount_pct": 10 }
+    ]
+  }
+}
+
+tests {
+  test("200 effective tiers", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().tiers).to.have.length(3);
+  });
+}

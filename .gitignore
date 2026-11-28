@@ -1,0 +1,8 @@
+# Secrets — the pilot's real credentials live here, never in the repo.
+.env
+
+# IDE
+.idea/
+
+# OS noise
+.DS_Store

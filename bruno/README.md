@@ -1,0 +1,93 @@
+# Bruno API collection
+
+Executable HTTP tests for every TracPrac endpoint (35 endpoints) plus negative,
+replay and role-violation cases. Requests live in feature folders; each has a
+`tests` block asserting status and response shape.
+
+## Layout
+
+| Folder | Endpoints covered |
+|---|---|
+| `00-health.bru` (root) | `GET /healthz` |
+| `01-auth/` | OTP request, verify, refresh, refresh-replay (negative) |
+| `08-track/` | public track, public tracking, unknown-code 404 |
+| `02-parcels/` | register, get, my list, my detail, rates |
+| `03-custody/` | batch events, replay duplicate, positions, authenticated tracking |
+| `05-notifications/` | inbox, invalid-limit 400 |
+| `06-loss/` | loss report (full custody evidence) |
+| `04-complaints/` | raise, my list, my detail, queue, assign→respond→close, illegal transition |
+| `07-loyalty/` | my loyalty |
+| `09-crm/` | customer, tiers get/put, non-ops 403 |
+| `10-analytics/` | analytics (ops + observer) |
+| `11-registry/` | routes/vehicles/depots/staff, config state/conflicts/domain, import dry-run, import reports |
+| `12-negative/` | no-auth 401, wrong-role 403, parcel-not-found 404 |
+
+> **Execution order:** folders are numbered (`01-auth` … `12-negative`) so a
+> fresh `bru run` registers a parcel in `02-parcels` before `03-custody`,
+> `04-complaints`, `06-loss` and `08-track` consume `parcel_id`/`parcel_code`.
+> Do not remove the numeric prefixes.
+
+## Prerequisites
+
+1. **Bruno CLI** (tests use `bru` test scripts): `npm install -g @usebruno/cli`
+2. A running API on `:8080` and, for registry import tests, the pilot registry
+   on `:8090` plus a configured `TRACPARC_REGISTRY_CSV_DIR`.
+3. The test database seeded from `tests/fixtures/seed.sql` (see `tests/README.md`).
+
+## Auth modes — two environments
+
+Every authenticated request sends **both** header sets. Whichever server is
+targeted ignores the other:
+
+- **`Dev-Headers`** env — target a `TRACPARC_DEV_AUTH=true` server. Identity
+  comes from `X-User-Id` / `X-Sacco-Id` / `X-Role`; `Authorization` is ignored.
+- **`JWT`** env — target a `DEV_AUTH=false` server. Identity comes from the
+  `Authorization: Bearer` token; the `X-*` headers are ignored.
+
+Switching environments therefore switches both the auth mode and the identity
+source. To obtain a real access token in JWT mode:
+- either paste a pre-minted token into `access_token`, or
+- run `auth/03-refresh` with `refresh_token = test-refresh-amina-0001` (a known
+  token seeded by `tests/fixtures/seed.sql`); the test rotates and stores the
+  new pair automatically.
+
+> In production (`DEV_AUTH=false`) the OTP plaintext is **never** logged, so
+> `auth/01-request-otp` → `02-verify-otp` cannot self-provision a token from the
+> logs. That is why the fixture seeds known refresh tokens. Against a dev
+> server, the OTP code *is* logged — copy it into `otp_code` for the OTP flow.
+
+## Running
+
+```sh
+# whole collection against the dev-header server
+bru run --env Dev-Headers
+
+# a single folder
+bru run 01-auth --env Dev-Headers
+
+# JWT mode (after minting a token)
+bru run 02-parcels --env JWT
+```
+
+Some requests chain state through environment variables: `01-auth/03-refresh`
+mints and stores `access_token`/`refresh_token` from the seeded refresh token,
+`02-parcels/01-register` stores `parcel_id` + `parcel_code`, and
+`04-complaints/01-raise` stores `complaint_id`. Folders are numerically prefixed
+so producers run before consumers in a single `bru run`.
+
+**Repeatability:** `bru run` writes chained values back into the env file and
+refresh-token rotation is single-use. Before each fresh full-collection run,
+reset the DB (`make db-test-reset`) and restore the env file from git (remove the
+empty `vars:secret` block; the committed `Dev-Headers.bru` already carries the
+known seeded refresh token). In CI this is automatic — the job seeds a fresh DB
+and checks out a clean env.
+
+## Rate limiting
+
+The API limits OTP/verify/refresh/track per IP **and** per route (5/10/30/60 per
+minute). For local/CI runs start the server with `TRACPARC_RATE_LIMIT_DISABLE=true`
+so the suite is not 429'd. The dedicated K6 `rate-limit.js` scenario starts the
+server **with** the limiter enabled to verify 429s and per-route bucket
+independence.
+
+@1060@

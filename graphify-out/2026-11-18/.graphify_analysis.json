@@ -1,0 +1,300 @@
+{
+  "communities": {
+    "0": [
+      "config_config",
+      "go_pkg_github_com_gin_gonic_gin",
+      "go_pkg_log_slog",
+      "go_pkg_net_http",
+      "go_pkg_os",
+      "go_pkg_os_signal",
+      "go_pkg_strings",
+      "go_pkg_syscall",
+      "go_type_github_com_gin_gonic_gin_context",
+      "go_type_github_com_gin_gonic_gin_handlerfunc",
+      "server_cmd_tracparc_main",
+      "server_cmd_tracparc_main_authenticate",
+      "server_cmd_tracparc_main_getparcel",
+      "server_cmd_tracparc_main_identityof",
+      "server_cmd_tracparc_main_main",
+      "server_cmd_tracparc_main_newparcelcode",
+      "server_cmd_tracparc_main_newuuid",
+      "server_cmd_tracparc_main_postevents",
+      "server_cmd_tracparc_main_postparcel",
+      "server_cmd_tracparc_main_requestlog",
+      "server_internal_config_config",
+      "server_internal_config_config_load",
+      "tracparc_identity"
+    ],
+    "1": [
+      "client_sync_test",
+      "client_sync_test_after",
+      "client_sync_test_bad",
+      "client_sync_test_before",
+      "client_sync_test_db",
+      "client_sync_test_f",
+      "client_sync_test_flaky",
+      "client_sync_test_flakyserver",
+      "client_sync_test_internalerrorserver",
+      "client_sync_test_m",
+      "client_sync_test_mystery",
+      "client_sync_test_rejectingserver",
+      "client_sync_test_seen",
+      "client_sync_test_seqs",
+      "client_sync_test_silentserver",
+      "client_sync_test_u1",
+      "client_sync_test_u2",
+      "client_sync_test_u3",
+      "ref_node_assert"
+    ],
+    "2": [
+      "custody_event",
+      "custody_illegaltransition",
+      "custody_illegaltransition_error",
+      "custody_result",
+      "go_pkg_context",
+      "go_pkg_encoding_json",
+      "go_pkg_errors",
+      "go_pkg_fmt",
+      "go_pkg_slices",
+      "go_pkg_time",
+      "go_type_time_time",
+      "server_internal_custody_ingest",
+      "server_internal_custody_ingest_ingest",
+      "server_internal_custody_ingest_rolemay",
+      "server_internal_custody_state",
+      "server_internal_custody_state_known"
+    ],
+    "3": [
+      "client_outbox",
+      "client_outbox_backoffafter",
+      "client_outbox_capture",
+      "client_outbox_captureinput",
+      "client_outbox_drain",
+      "client_outbox_drainoptions",
+      "client_outbox_opendatabase",
+      "client_outbox_outboxrow",
+      "client_outbox_outboxstatus",
+      "client_outbox_schema",
+      "client_outbox_sender",
+      "client_outbox_sendresult",
+      "client_outbox_unknownoutcome",
+      "ref_node_crypto",
+      "ref_node_sqlite"
+    ],
+    "4": [
+      "db_pool_close",
+      "db_pool_exec",
+      "go_pkg_github_com_jackc_pgx_v5",
+      "go_pkg_github_com_jackc_pgx_v5_pgconn",
+      "go_pkg_github_com_jackc_pgx_v5_pgxpool",
+      "go_pkg_strconv",
+      "go_type_context_context",
+      "go_type_github_com_jackc_pgx_v5_pgconn_commandtag",
+      "go_type_github_com_jackc_pgx_v5_pgxpool_pool",
+      "server_internal_db_db",
+      "server_internal_db_db_connect",
+      "server_internal_db_db_go_db_pool",
+      "server_internal_db_db_intx",
+      "server_internal_db_db_withtx",
+      "tx"
+    ],
+    "5": [
+      "go_pkg_crypto_rand",
+      "go_pkg_crypto_sha256",
+      "go_pkg_encoding_hex",
+      "go_pkg_github_com_golang_jwt_jwt_v5",
+      "server_cmd_tracparc_main_requestotp",
+      "server_internal_auth_auth",
+      "server_internal_auth_auth_hash",
+      "server_internal_auth_auth_issueaccess",
+      "server_internal_auth_auth_newcode",
+      "server_internal_auth_auth_newrefreshtoken",
+      "server_internal_auth_auth_parseaccess"
+    ],
+    "6": [
+      "go_pkg_testing",
+      "go_type_testing_t",
+      "server_internal_custody_state_allowed",
+      "server_internal_custody_state_statusof",
+      "server_internal_custody_state_test",
+      "server_internal_custody_state_test_testallowed",
+      "server_internal_custody_state_test_testillegaltransitionmessage",
+      "server_internal_custody_state_test_teststatusof"
+    ],
+    "7": [
+      "agents",
+      "agents_agents_md_tracprac_development_home",
+      "agents_conventions",
+      "agents_non_negotiables_from_the_proposal_do_not_change_silently",
+      "agents_ownership_rule_this_is_what_keeps_the_two_homes_honest",
+      "agents_stack"
+    ],
+    "8": [
+      "readme",
+      "readme_first_commands",
+      "readme_layout",
+      "readme_tracprac_development_home"
+    ],
+    "9": [
+      "pkg_tracpac_server"
+    ]
+  },
+  "cohesion": {
+    "0": 0.1541501976284585,
+    "1": 0.10526315789473684,
+    "2": 0.16666666666666666,
+    "3": 0.14285714285714285,
+    "4": 0.21904761904761905,
+    "5": 0.21818181818181817,
+    "6": 0.32142857142857145,
+    "7": 0.3333333333333333,
+    "8": 0.5,
+    "9": 1.0
+  },
+  "gods": [
+    {
+      "id": "server_internal_db_db_go_db_pool",
+      "label": "Pool",
+      "degree": 12
+    },
+    {
+      "id": "server_internal_custody_ingest_ingest",
+      "label": "Ingest()",
+      "degree": 10
+    },
+    {
+      "id": "server_internal_db_db_withtx",
+      "label": "WithTx()",
+      "degree": 8
+    },
+    {
+      "id": "server_cmd_tracparc_main_main",
+      "label": "main()",
+      "degree": 7
+    },
+    {
+      "id": "server_cmd_tracparc_main_postparcel",
+      "label": "postParcel()",
+      "degree": 7
+    },
+    {
+      "id": "server_cmd_tracparc_main_getparcel",
+      "label": "getParcel()",
+      "degree": 6
+    },
+    {
+      "id": "server_cmd_tracparc_main_identityof",
+      "label": "identityOf()",
+      "degree": 6
+    },
+    {
+      "id": "server_cmd_tracparc_main_postevents",
+      "label": "postEvents()",
+      "degree": 6
+    },
+    {
+      "id": "server_internal_db_db_connect",
+      "label": "Connect()",
+      "degree": 5
+    },
+    {
+      "id": "agents_agents_md_tracprac_development_home",
+      "label": "AGENTS.md — TracPrac development home",
+      "degree": 5
+    }
+  ],
+  "surprises": [
+    {
+      "source": "Ingest()",
+      "target": "Allowed()",
+      "source_files": [
+        "server/internal/custody/ingest.go",
+        "server/internal/custody/state.go"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; bridges separate communities"
+    },
+    {
+      "source": "Ingest()",
+      "target": "Known()",
+      "source_files": [
+        "server/internal/custody/ingest.go",
+        "server/internal/custody/state.go"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; peripheral node `Known()` unexpectedly reaches hub `Ingest()`"
+    },
+    {
+      "source": "getParcel()",
+      "target": "Pool",
+      "source_files": [
+        "server/cmd/tracparc/main.go",
+        "server/internal/db/db.go"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "bridges separate communities"
+    },
+    {
+      "source": "postEvents()",
+      "target": "Pool",
+      "source_files": [
+        "server/cmd/tracparc/main.go",
+        "server/internal/db/db.go"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "bridges separate communities"
+    },
+    {
+      "source": "postParcel()",
+      "target": "Pool",
+      "source_files": [
+        "server/cmd/tracparc/main.go",
+        "server/internal/db/db.go"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "bridges separate communities"
+    }
+  ],
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `Pool` connect `db.go` to `main.go`, `ingest.go`, `auth.go`?",
+      "why": "High betweenness centrality (0.037) - this node is a cross-community bridge."
+    },
+    {
+      "type": "verify_inferred",
+      "question": "Are the 2 inferred relationships involving `Ingest()` (e.g. with `Allowed()` and `Known()`) actually correct?",
+      "why": "`Ingest()` has 2 INFERRED edges - model-reasoned connections that need verification."
+    },
+    {
+      "type": "isolated_nodes",
+      "question": "What connects `tracpac/server` to the rest of the system?",
+      "why": "1 weakly-connected nodes found - possible documentation gaps or missing edges."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `sync.test.ts` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.10526315789473684 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `Ingest()` connect `ingest.go` to `main.go`, `db.go`, `state_test.go`?",
+      "why": "High betweenness centrality (0.028) - this node is a cross-community bridge."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `outbox.ts` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.14285714285714285 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `WithTx()` connect `db.go` to `main.go`, `ingest.go`?",
+      "why": "High betweenness centrality (0.019) - this node is a cross-community bridge."
+    }
+  ]
+}

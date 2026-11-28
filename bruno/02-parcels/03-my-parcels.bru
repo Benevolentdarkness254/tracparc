@@ -1,0 +1,25 @@
+meta {
+  name: My parcels
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/my/parcels
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{role}}
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("200 with parcels array", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.have.property("parcels");
+  });
+}

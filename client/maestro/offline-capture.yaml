@@ -1,0 +1,32 @@
+appId: com.tracparc
+---
+# Offline custody capture — the Sprint 2 acceptance evidence (G7/G2):
+# capture with the network down, kill/relaunch, event still in the outbox.
+- launchApp
+- assertVisible: "login-screen"
+- tapOn: "login-phone"
+- inputText: ${PHONE}
+- tapOn: "login-submit"
+- assertVisible: "verify-code-input"
+- tapOn: "verify-code-input"
+- inputText: ${CODE}
+- tapOn: "verify-submit"
+- assertVisible: "home-screen"
+# Go to the custody capture screen for a known parcel.
+- tapOn: "nav-capture"
+- assertVisible: "custody-form"
+- setAirplaneMode: true
+- tapOn: "event-option-in_transit"
+- tapOn: "custody-depot-input"
+- inputText: "Nakuru"
+- tapOn: "custody-save"
+- assertVisible: "custody-saved"
+# Kill and relaunch — the event must survive in the local outbox.
+- killApp
+- launchApp
+- assertVisible: "home-screen"
+- tapOn: "nav-outbox"
+- assertVisible: "outbox-pending-count"
+- setAirplaneMode: false
+- tapOn: "outbox-sync"
+- assertVisible: "outbox-sent-count"

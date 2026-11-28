@@ -1,0 +1,4 @@
+-- Down: the guard is a pure assertion of role attributes; rolling it back
+-- simply drops the statement (role attributes already set are not reverted —
+-- that would require deliberately re-granting bypass privileges, which is
+-- never what a rollback should do).

@@ -1,0 +1,34 @@
+meta {
+  name: Post custody events (outbox drain)
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/events
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "events": [
+      {
+        "event_uuid": "22222222-2222-2222-2222-222222222222",
+        "parcel_id": 1,
+        "event_type": "price_confirmed",
+        "captured_at": "2026-11-12T10:00:00Z",
+        "payload": "{}"
+      }
+    ]
+  }
+}
+
+docs {
+  The batch the client's outbox sends. Change event_uuid per test run.
+  Replay the same event_uuid -> "duplicate": true (idempotency, not an error).
+  Illegal transition -> accepted:false with the reason, and NOTHING is written.
+}

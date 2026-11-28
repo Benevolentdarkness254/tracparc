@@ -1,0 +1,20 @@
+meta {
+  name: Get parcel (status + timeline)
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/v1/parcels/TP-TEST0001
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{access_token}}
+}
+
+docs {
+  The AUTHENTICATED customer view (full timeline). The public tracking view
+  (§6.4) is a separate unauthenticated endpoint with a reduced payload.
+  No Authorization header -> 401.
+}

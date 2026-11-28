@@ -1,0 +1,13 @@
+external_id,destination,size_class,fee
+RATE-001,Nakuru,small,250
+RATE-002,Nakuru,medium,400
+RATE-003,Nakuru,large,600
+RATE-004,Kisumu,small,450
+RATE-005,Kisumu,medium,700
+RATE-006,Kisumu,large,1000
+RATE-007,Eldoret,small,350
+RATE-008,Eldoret,medium,550
+RATE-009,Eldoret,large,850
+RATE-010,Mombasa,small,600
+RATE-011,Mombasa,medium,950
+RATE-012,Mombasa,large,1400

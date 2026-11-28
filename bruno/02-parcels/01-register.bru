@@ -1,0 +1,40 @@
+meta {
+  name: Register parcel
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/parcels
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{userId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{role}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "route_id": 1,
+    "sender_name": "Test Sender",
+    "sender_phone": "+254700000001",
+    "recipient_name": "Test Recipient",
+    "recipient_phone": "+254700000009"
+  }
+}
+
+tests {
+  test("201 with id + code", function () {
+    expect(res.getStatus()).to.equal(201);
+    const b = res.getBody();
+    expect(b).to.have.property("id");
+    expect(b.code).to.match(/^TP-/);
+    bru.setEnvVar("parcel_id", String(b.id));
+    bru.setEnvVar("parcel_code", b.code);
+  });
+}

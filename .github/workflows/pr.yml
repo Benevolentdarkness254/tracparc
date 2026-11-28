@@ -1,0 +1,114 @@
+name: PR — unit, integration, system
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: tracparc
+          POSTGRES_USER: tracparc_owner
+          POSTGRES_PASSWORD: tracparc_owner
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    env:
+      OWNER_URL: postgres://tracparc_owner:tracparc_owner@localhost:5432/tracparc?sslmode=disable
+      APP_URL: postgres://tracparc_app:tracparc_app@localhost:5432/tracparc?sslmode=disable
+      TEST_DB: tracparc_test
+      TEST_APP_URL: postgres://tracparc_app:tracparc_app@localhost:5432/tracparc_test?sslmode=disable
+      TEST_OWNER_URL: postgres://tracparc_owner:tracparc_owner@localhost:5432/tracparc_test?sslmode=disable
+      MIGRATE: /home/runner/go/bin/migrate
+      MIGRATIONS: server/migrations
+      SEED: tests/fixtures/seed.sql
+      TRACPARC_RATE_LIMIT_DISABLE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Install migrate
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create tracparc_app role
+        env:
+          PGPASSWORD: tracparc_owner
+        run: |
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c \
+            "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='tracparc_app') THEN CREATE ROLE tracparc_app LOGIN PASSWORD 'tracparc_app'; END IF; END \$\$;"
+
+      # All DB URLs in the Makefile are credential-less. Locally they resolve
+      # via ~/.pgpass; replicate that in CI for both roles (wildcard DB so the
+      # same entry serves tracparc and tracparc_test).
+      - name: Write pgpass
+        run: |
+          printf 'localhost:5432:*:tracparc_owner:tracparc_owner\nlocalhost:5432:*:tracparc_app:tracparc_app\n' > "$HOME/.pgpass"
+          chmod 600 "$HOME/.pgpass"
+
+      - name: Unit tests
+        run: make test-unit
+
+      - name: Integration tests (fresh tracparc_test + fixture)
+        run: make test-integration
+
+      - name: Build server binary
+        run: cd server && go build -o /tmp/tracparc ./cmd/tracparc
+
+      - name: Start backend + pilot registry
+        run: |
+          # Pilot registry API (read-only fixture source for registry scenarios).
+          (cd demo/pilot-registry/api && go build -o /tmp/pilot-registry . && \
+           /tmp/pilot-registry -data ../api/partial.json -addr :8090) \
+            > /tmp/pilot.log 2>&1 &
+          # Backend: dev auth, limiter disabled, owner dispatcher, registry env.
+          # Point at the FRESHLY SEEDED tracparc_test DB (from test-integration),
+          # not the empty tracparc DB — system + Bruno tests hit this server.
+          TRACPARC_DATABASE_URL="$TEST_APP_URL" \
+          TRACPARC_NOTIFY_DATABASE_URL="$TEST_OWNER_URL" \
+          TRACPARC_HTTP_ADDR=:8080 TRACPARC_JWT_SECRET=ci-secret \
+          TRACPARC_DEV_AUTH=true TRACPARC_RATE_LIMIT_DISABLE=true \
+          TRACPARC_REGISTRY_API_URL=http://127.0.0.1:8090 \
+          TRACPARC_REGISTRY_CSV_DIR="$PWD/demo/pilot-registry/csv" \
+          /tmp/tracparc > /tmp/tracparc.log 2>&1 &
+          # Readiness gate.
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/healthz >/dev/null; then
+              echo "backend ready"; exit 0
+            fi
+            sleep 1
+          done
+          echo "backend failed to start"; cat /tmp/tracparc.log; exit 1
+
+      - name: System tests
+        run: make test-system
+
+      - name: Bruno API collection
+        run: |
+          # Pin the CLI version this collection is verified against.
+          npm install -g @usebruno/cli@4.3.0
+          # The DB was freshly seeded above, so the known refresh token is
+          # unused. Remove the empty vars:secret blocks (rejected by CLI v4)
+          # and seed the refresh token in the run copy of the env. `bru run`
+          # with NO path executes every folder; `bru run .` only runs root files.
+          cd bruno
+          sed -i '/^vars:secret {$/,/^}$/d' environments/Dev-Headers.bru
+          sed -i 's/^  refresh_token:$/  refresh_token: test-refresh-amina-0001/' environments/Dev-Headers.bru
+          bru run --env Dev-Headers
+
+      - name: Stop background services
+        if: always()
+        run: pkill -f '/tmp/tracparc|/tmp/pilot-registry' || true

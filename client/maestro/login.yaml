@@ -1,0 +1,16 @@
+appId: com.tracparc
+---
+- launchApp
+- assertVisible: "boot-splash"
+# Wait for the auth gate to resolve (bootstrapSession / refresh).
+- assertVisible: "login-screen"
+- tapOn: "login-phone"
+- inputText: ${PHONE}
+- tapOn: "login-submit"
+- assertVisible: "verify-code-input"
+- tapOn: "verify-code-input"
+- inputText: ${CODE}
+- tapOn: "verify-submit"
+- assertVisible: "home-screen"
+- assertVisible: "home-user"
+- assertVisible: "home-sacco"

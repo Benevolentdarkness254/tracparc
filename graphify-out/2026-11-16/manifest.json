@@ -1,0 +1,81 @@
+{
+  "server/go.mod": {
+    "mtime": 1793887297.7607727,
+    "seen": 1794829297.2525365,
+    "ast_hash": "2cbfca36bf6fccce19e30f4192f1f405",
+    "semantic_hash": "2cbfca36bf6fccce19e30f4192f1f405"
+  },
+  "server/internal/config/config.go": {
+    "mtime": 1793113733.1269252,
+    "seen": 1794829297.2531712,
+    "ast_hash": "eaa17a05ea031d8efb5420df4588ba34",
+    "semantic_hash": "eaa17a05ea031d8efb5420df4588ba34"
+  },
+  "server/internal/custody/state.go": {
+    "mtime": 1793195721.6825783,
+    "seen": 1794829297.2539604,
+    "ast_hash": "e957229ba85cf9fc0d9d35ffbcc93c8a",
+    "semantic_hash": "e957229ba85cf9fc0d9d35ffbcc93c8a"
+  },
+  "server/internal/db/db.go": {
+    "mtime": 1793299773.89,
+    "seen": 1794829297.2548323,
+    "ast_hash": "c598c5d23345b048af2bc5033ff091fa",
+    "semantic_hash": "c598c5d23345b048af2bc5033ff091fa"
+  },
+  "AGENTS.md": {
+    "mtime": 1792842608.4845364,
+    "seen": 1793117739.582011,
+    "ast_hash": "c6f17e330118c9af40ea2ca588334851",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1792842602.5177817,
+    "seen": 1793117739.582029,
+    "ast_hash": "f82f858c72d6e7fc664e6078230bfdc6",
+    "semantic_hash": ""
+  },
+  "server/cmd/tracparc/main.go": {
+    "mtime": 1794826007.058,
+    "seen": 1794829297.2521973,
+    "ast_hash": "a779cc5f8df991a5ad5f839a0a19f472",
+    "semantic_hash": "a779cc5f8df991a5ad5f839a0a19f472"
+  },
+  "server/internal/custody/ingest.go": {
+    "mtime": 1794826859.551,
+    "seen": 1794829297.2535076,
+    "ast_hash": "476e55df8fcd19a8205c7792277186f8",
+    "semantic_hash": "476e55df8fcd19a8205c7792277186f8"
+  },
+  "server/internal/custody/state_test.go": {
+    "mtime": 1793195468.238132,
+    "seen": 1794829297.254389,
+    "ast_hash": "7af53248698126f6b9f06b6604fe9d72",
+    "semantic_hash": "7af53248698126f6b9f06b6604fe9d72"
+  },
+  "client/outbox.ts": {
+    "mtime": 1793384453.166,
+    "seen": 1794829297.2512329,
+    "ast_hash": "925459a5ea6df3d1b9f52f1cb5a34b6d",
+    "semantic_hash": "925459a5ea6df3d1b9f52f1cb5a34b6d"
+  },
+  "client/sync.test.ts": {
+    "mtime": 1793384453.199,
+    "seen": 1794829297.2517188,
+    "ast_hash": "679d1265b8fae37464c5e0671ad5b846",
+    "semantic_hash": "679d1265b8fae37464c5e0671ad5b846"
+  },
+  "bruno/bruno.json": {
+    "mtime": 1794469224.6956348,
+    "seen": 1794829297.2512023,
+    "ast_hash": "f412a72d81b6b5b6bc25effcb4e14468",
+    "semantic_hash": "f412a72d81b6b5b6bc25effcb4e14468",
+    "ast_empty": true
+  },
+  "server/internal/auth/auth.go": {
+    "mtime": 1793887892.5406344,
+    "seen": 1794829297.2528443,
+    "ast_hash": "93406022ecc7efaa041f8c38ed228613",
+    "semantic_hash": "93406022ecc7efaa041f8c38ed228613"
+  }
+}

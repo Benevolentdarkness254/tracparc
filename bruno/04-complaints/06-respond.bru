@@ -1,0 +1,30 @@
+meta {
+  name: Respond to complaint (assignee)
+  type: http
+  seq: 6
+}
+
+patch {
+  url: {{baseUrl}}/v1/complaints/{{complaint_id}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: 4
+  X-Sacco-Id: {{saccoId}}
+  X-Role: depot_handler
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  { "action": "respond", "response": "We are looking into it" }
+}
+
+tests {
+  test("200 responded", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("responded");
+  });
+}
