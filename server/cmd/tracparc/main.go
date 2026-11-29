@@ -103,7 +103,16 @@ func main() {
 			os.Exit(1)
 		}
 		defer notifyPool.Close()
-		go notify.Run(ctx, notifyPool, notify.LogSender{}, 5*time.Second)
+		// Twilio when configured (TRACPARC_TWILIO_ACCOUNT_SID/_AUTH_TOKEN/_FROM);
+		// otherwise log-only. A trial account only delivers to verified numbers.
+		sender := notify.Sender(notify.LogSender{})
+		if tw := notify.TwilioFromEnv(); tw != nil {
+			sender = tw
+			slog.Info("notify sender: Twilio", "from", tw.From)
+		} else {
+			slog.Info("notify sender: log only (set TRACPARC_TWILIO_* to send SMS)")
+		}
+		go notify.Run(ctx, notifyPool, sender, 5*time.Second)
 	}
 
 	r := NewRouter(cfg, pool)
@@ -174,7 +183,13 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	// public: auth and the recipient's tracking pages. The code resolves
 	// on its own (C5) — no identity, and the SECURITY DEFINER doors strip
 	// everything sensitive inside SQL, not in the handler.
-	r.POST("/v1/auth/otp", rateLimit(5, cfg.DisableRateLimit), requestOtp(pool, cfg.DevAuth, cfg.ExposeOTP))
+	// OTP SMS delivery uses Twilio when TRACPARC_TWILIO_* is set; otherwise nil
+	// (log-only in dev/expose mode, never errors out).
+	var otpSender notify.Sender
+	if tw := notify.TwilioFromEnv(); tw != nil {
+		otpSender = tw
+	}
+	r.POST("/v1/auth/otp", rateLimit(5, cfg.DisableRateLimit), requestOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
 	r.POST("/v1/auth/otp/verify", rateLimit(10, cfg.DisableRateLimit), verifyOtp(pool))
 	r.POST("/v1/auth/refresh", rateLimit(30, cfg.DisableRateLimit), refreshSession(pool))
 	r.GET("/v1/track/:code", rateLimit(60, cfg.DisableRateLimit), getPublicParcel(pool))
@@ -392,7 +407,7 @@ func getParcel(pool *db.Pool) gin.HandlerFunc {
 
 // requestOtp issues a code for a phone. One live code per phone: a new
 // request replaces the old one (and resets the attempt counter).
-func requestOtp(pool *db.Pool, devAuth, exposeOTP bool) gin.HandlerFunc {
+func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
 	}
@@ -422,6 +437,14 @@ func requestOtp(pool *db.Pool, devAuth, exposeOTP bool) gin.HandlerFunc {
 		// there is no SMS gateway yet, open item: Africa's Talking / Twilio).
 		// In a real production deploy neither flag is set and the plaintext
 		// never touches the log.
+		// Deliver the OTP over SMS when Twilio is configured. Failure is logged
+		// without leaking the code so the endpoint stays non-enumerable.
+		if sender != nil {
+			body := fmt.Sprintf("TracPrac: your sign-in code is %s (expires in 5 minutes)", plain)
+			if err := sender.Send(c.Request.Context(), "sms", req.Phone, body); err != nil {
+				slog.Error("otp sms", "phone", req.Phone, "err", err)
+			}
+		}
 		if devAuth || exposeOTP {
 			slog.Info("otp issued", "phone", req.Phone, "code", plain)
 		} else {
