@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
     borderRadius: radius.base,
-    padding: spacing.md,
+    padding: spacing.lg,
   },
   row: {
     flexDirection: 'row',

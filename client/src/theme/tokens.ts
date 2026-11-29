@@ -1,9 +1,14 @@
-// TracPrac design tokens — blue/aqua "Electric Sapphire" system.
-// Canonical source: ~/Projects/tracparc/docs/client/DESIGN.md (light) and the
-// derived dark scheme in .opencode/plan/ui-design-spec.md §9. Dependency-free so
-// native, web and tests can import it without pulling UI libs.
+// TracPrac design tokens — "Refined Minimal" system.
+// A calmer, more editorial take on the brand: a soft off-white canvas (light) /
+// lifted near-black (dark) so white cards float without shadows, hairline
+// borders, generous whitespace, a single vivid sapphire accent, and softer
+// corners. Dependency-free so native, web and tests can import it without
+// pulling UI libs.
 //
-// Brand seed colours (user-supplied 19 Nov 2026), used verbatim for the primary
+// NOTE: this retunes the earlier "Operations Enterprise" palette. The canonical
+// spec in ~/Projects/tracparc/docs/client/DESIGN.md should be updated to match.
+//
+// Brand seed colours (user-supplied 19 Nov 2026), kept verbatim for the primary
 // CTA and accents; all other roles are tonal derivatives of these five:
 //   electric sapphire #0B60FE · ink black #01090C · white #FFFFFF
 //   ocean twilight   #3149C4 · sky aqua #0ACEFF
@@ -68,8 +73,9 @@ export interface ThemeColors {
   scrim: string;
 }
 
-// Light — white canvas, electric-sapphire CTA, ocean-twilight secondary,
-// sky-aqua accent.
+// Light — soft off-white canvas with white cards floating above it (depth via
+// layering, not shadow), electric-sapphire CTA, ocean-twilight secondary, and a
+// sky-aqua accent. Hairline borders are a very light cool grey.
 export const lightColors: ThemeColors = {
   primary: brand.electricSapphire,
   onPrimary: brand.white,
@@ -77,77 +83,78 @@ export const lightColors: ThemeColors = {
   onPrimaryContainer: brand.white,
   secondary: brand.oceanTwilight,
   onSecondary: brand.white,
-  secondaryContainer: '#E4E9FF',
-  onSecondaryContainer: '#223490',
+  secondaryContainer: '#E7EBFF',
+  onSecondaryContainer: '#26379A',
   tertiary: brand.skyAqua,
   onTertiary: brand.inkBlack,
-  tertiaryContainer: '#D6F8FF',
+  tertiaryContainer: '#DCF7FF',
   onTertiaryContainer: '#054A5E',
   error: '#B3261E',
   onError: brand.white,
-  errorContainer: '#FFDAD6',
+  errorContainer: '#FDE7E4',
   onErrorContainer: '#93000A',
-  background: brand.white,
-  onBackground: brand.inkBlack,
+  background: '#F6F8FB', // soft cool canvas — lets white cards read as floating
+  onBackground: '#0E141B',
   surface: brand.white,
-  onSurface: brand.inkBlack,
-  surfaceVariant: '#EEF2F7',
-  onSurfaceVariant: '#4A5561',
-  surfaceDim: '#DAE3EE',
+  onSurface: '#0E141B',
+  surfaceVariant: '#EEF1F6',
+  onSurfaceVariant: '#5B6675',
+  surfaceDim: '#E3E8EF',
   surfaceBright: brand.white,
   surfaceContainerLowest: brand.white,
-  surfaceContainerLow: '#F5F8FC',
-  surfaceContainer: '#EDF2F8',
-  surfaceContainerHigh: '#E4EBF3',
-  surfaceContainerHighest: '#DAE3EE',
-  outline: '#7A8795',
-  outlineVariant: '#D4DCE5',
-  inverseSurface: brand.inkBlack,
-  inverseOnSurface: brand.white,
+  surfaceContainerLow: '#F2F5F9',
+  surfaceContainer: '#EBEFF5',
+  surfaceContainerHigh: '#E4E9F1',
+  surfaceContainerHighest: '#DDE3EC',
+  outline: '#8A94A2',
+  outlineVariant: '#E6EAF0', // hairline border — barely-there separation
+  inverseSurface: '#0E141B',
+  inverseOnSurface: '#F5F7FA',
   inversePrimary: brand.oceanTwilight,
   card: brand.white,
-  scrim: 'rgba(1, 9, 12, 0.45)',
+  scrim: 'rgba(6, 12, 20, 0.40)',
 };
 
-// Dark — ink-black canvas with the same electric-sapphire CTA (white text) and
-// sky-aqua accents bright enough to read on near-black.
+// Dark — a lifted near-black canvas (softer than pure ink) with cards one tier
+// above it, the same electric-sapphire CTA (white text), and sky-aqua accents
+// bright enough to read on dark. Hairline borders are a low-contrast slate.
 export const darkColors: ThemeColors = {
   primary: '#7AA6FF', // sapphire tint for accessible accent text/icons on dark
-  onPrimary: brand.inkBlack,
+  onPrimary: '#0A0F14',
   primaryContainer: brand.electricSapphire, // brand CTA fill kept in dark
   onPrimaryContainer: brand.white,
-  secondary: '#BAC6FF',
+  secondary: '#AEBBFF',
   onSecondary: '#0A1638',
-  secondaryContainer: '#253261',
+  secondaryContainer: '#232E5C',
   onSecondaryContainer: '#DDE3FF',
   tertiary: brand.skyAqua,
   onTertiary: brand.inkBlack,
-  tertiaryContainer: '#0A4A5C',
+  tertiaryContainer: '#0A4252',
   onTertiaryContainer: '#CFF6FF',
   error: '#FFB4AB',
   onError: '#690005',
   errorContainer: '#93000A',
   onErrorContainer: '#FFDAD6',
-  background: brand.inkBlack,
-  onBackground: '#F2F6FA',
-  surface: brand.inkBlack,
-  onSurface: '#F2F6FA',
-  surfaceVariant: '#1B2630',
-  onSurfaceVariant: '#B7C4D0',
-  surfaceDim: brand.inkBlack,
-  surfaceBright: '#23313C',
-  surfaceContainerLowest: '#050B0F',
-  surfaceContainerLow: '#0C151B',
-  surfaceContainer: '#121D25',
-  surfaceContainerHigh: '#1A2731',
-  surfaceContainerHighest: '#23313C',
-  outline: '#6B7B88',
-  outlineVariant: '#31414D',
-  inverseSurface: '#E6EDF3',
-  inverseOnSurface: '#10171D',
+  background: '#0A0F14', // lifted near-black — gentle, not the harsh pure ink
+  onBackground: '#E8EDF3',
+  surface: '#0A0F14',
+  onSurface: '#E8EDF3',
+  surfaceVariant: '#1A2029',
+  onSurfaceVariant: '#A7B2BF',
+  surfaceDim: '#0A0F14',
+  surfaceBright: '#222A34',
+  surfaceContainerLowest: '#06090D',
+  surfaceContainerLow: '#10151C',
+  surfaceContainer: '#161C24',
+  surfaceContainerHigh: '#1D242D',
+  surfaceContainerHighest: '#242C36',
+  outline: '#5E6B78',
+  outlineVariant: '#232A33', // hairline border — subtle separation on dark
+  inverseSurface: '#E6ECF2',
+  inverseOnSurface: '#0E141B',
   inversePrimary: brand.oceanTwilight,
-  card: '#0C151B', // one tier above the ink-black canvas
-  scrim: 'rgba(0, 0, 0, 0.7)',
+  card: '#12171E', // one tier above the canvas
+  scrim: 'rgba(0, 0, 0, 0.60)',
 };
 
 // Derived parcel status (from the custody log, never a mutable field). Semantic
@@ -200,12 +207,14 @@ export const darkSyncColors: Record<'pending' | 'sent' | 'parked', SyncColor> = 
   parked: { bg: '#93000A', fg: '#FFDAD6' },
 };
 
-// Spacing — strict 4px baseline grid.
-export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as const;
+// Spacing — strict 4px baseline grid, with an extra-generous xxl for airy
+// section breaks in the minimal layout.
+export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 40 } as const;
 
-// Radius — Operations Enterprise "Soft": base 4, lg 8 (modals/large cards only),
-// full reserved for status pills/counters.
-export const radius = { sm: 2, base: 4, md: 6, lg: 8, xl: 12, full: 9999 } as const;
+// Radius — Refined Minimal "Soft": a gentle, modern roundness (base 8) that is
+// welcoming without feeling pillowy. `full` stays reserved for status pills,
+// chips and progress counters.
+export const radius = { sm: 4, base: 8, md: 10, lg: 14, xl: 20, full: 9999 } as const;
 
 // Inter only. Family names must match the keys passed to useFonts in the layout.
 export const fonts = {
@@ -215,12 +224,14 @@ export const fonts = {
   bold: 'Inter_700Bold',
 } as const;
 
-// Exact type scale from DESIGN.md. headline-xl scales to 26 on <640px (handled
-// by responsive helpers at the screen level, not here).
+// Exact type scale, refined for an editorial feel: large headings carry a
+// slightly tighter negative tracking so they read crisp and intentional.
+// headline-xl scales to 26 on <640px (handled by responsive helpers at the
+// screen level, not here).
 export const type = {
-  headlineXl: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.32 },
-  headlineLg: { fontFamily: fonts.semiBold, fontSize: 24, lineHeight: 32 },
-  headlineMd: { fontFamily: fonts.semiBold, fontSize: 20, lineHeight: 28 },
+  headlineXl: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.4 },
+  headlineLg: { fontFamily: fonts.semiBold, fontSize: 24, lineHeight: 32, letterSpacing: -0.2 },
+  headlineMd: { fontFamily: fonts.semiBold, fontSize: 20, lineHeight: 28, letterSpacing: -0.1 },
   headlineSm: { fontFamily: fonts.semiBold, fontSize: 16, lineHeight: 24 },
   bodyLg: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
   bodyMd: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },

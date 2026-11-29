@@ -97,6 +97,11 @@ export default function RegistryIndexScreen() {
           onPress={() => router.push('/registry/routes')}
           testID="registry-routes"
         />
+        <SecondaryButton
+          title="Branding"
+          onPress={() => router.push('/registry/branding')}
+          testID="registry-branding"
+        />
       </View>
 
       {isLoading ? (

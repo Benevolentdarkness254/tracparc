@@ -52,7 +52,7 @@ export function useResponsive(): ResponsiveLayout {
     outerMargin: isMobile ? spacing.md : spacing.lg,
     contentMaxWidth: isDesktop ? 1200 : undefined,
     displayType: isMobile
-      ? { fontFamily: fonts.bold, fontSize: 26, lineHeight: 34, letterSpacing: -0.26 }
+      ? { fontFamily: fonts.bold, fontSize: 26, lineHeight: 34, letterSpacing: -0.32 }
       : type.headlineXl,
   };
 }

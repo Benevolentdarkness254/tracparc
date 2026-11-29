@@ -59,7 +59,7 @@ function ActionButton({
   // Solid token colours only — no Host seedColor (Material You would generate
   // tonal/gradient-looking variants that drift from the brand palette).
   const buttonStyle: UniversalStyle = {
-    height: 48,
+    height: 50,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.base,
     backgroundColor: palette.background,

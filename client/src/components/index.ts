@@ -11,6 +11,7 @@ export { EmptyState, ErrorState, LoadingState } from './States';
 export { OfflineBanner, ProgressBar, Snackbar } from './Feedback';
 export { SelectField, type SelectOption, type SelectFieldProps } from './SelectField';
 export { ThemeToggle } from './ThemeToggle';
+export { BrandLogo, type BrandLogoProps } from './BrandLogo';
 export {
   AppNavigation,
   NAV_ITEMS,

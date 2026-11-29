@@ -4,6 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
+import { BrandProvider } from '../src/theme/BrandProvider';
+import { BrandLogo } from '../src/components';
 import { bootstrapSession } from '../src/lib/api/client';
 import { useAuthStore } from '../src/lib/auth/authStore';
 import { startSync } from '../src/lib/sync/syncService';
@@ -43,7 +45,8 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   if (!ready) {
     return (
       <View testID="boot-splash" style={styles.splash}>
-        <ActivityIndicator />
+        <BrandLogo width={180} />
+        <ActivityIndicator style={styles.splashSpinner} />
       </View>
     );
   }
@@ -76,15 +79,18 @@ function AppNavigation() {
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <AuthGate>
-          <AppNavigation />
-        </AuthGate>
-      </ThemeProvider>
+      <BrandProvider>
+        <ThemeProvider>
+          <AuthGate>
+            <AppNavigation />
+          </AuthGate>
+        </ThemeProvider>
+      </BrandProvider>
     </QueryClientProvider>
   );
 }
 
 const styles = StyleSheet.create({
   splash: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  splashSpinner: { marginTop: 24 },
 });

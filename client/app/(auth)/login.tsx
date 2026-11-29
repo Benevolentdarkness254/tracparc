@@ -8,8 +8,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Host, Text as ExpoText } from '@expo/ui';
 import { useRouter } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Screen, FormField, PrimaryButton, Snackbar, ThemeToggle } from '../../src/components';
+import { Screen, FormField, PrimaryButton, Snackbar, ThemeToggle, BrandLogo } from '../../src/components';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../src/theme/tokens';
 import { useResponsive } from '../../src/theme/responsive';
@@ -58,8 +57,8 @@ export default function Login() {
         },
       ]}
     >
-      <View style={[styles.mark, { backgroundColor: colors.tertiary }]}>
-        <MaterialCommunityIcons name="shield-check-outline" size={40} color={colors.onTertiary} />
+      <View style={styles.mark}>
+        <BrandLogo width={56} testID="login-logo" />
       </View>
       <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
         <ExpoText
@@ -193,7 +192,7 @@ export default function Login() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   hero: { alignItems: 'flex-start' },
-  mark: { width: 64, height: 64, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
+  mark: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
   featureRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },
   feature: { borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   form: {},

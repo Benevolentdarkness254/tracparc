@@ -3,6 +3,7 @@
 // Auth (OTP/verify/refresh) lives in ./auth.ts; custody/position writes are
 // performed by the outbox engines via ./sync/syncService.ts (never here).
 import { api } from './client';
+import type { SaccoBranding } from '../../theme/branding';
 
 export interface ParcelTimelineEntry {
   event_type: string;
@@ -250,6 +251,10 @@ export const endpoints = {
   retireConfig: (domain: string, rows: RegistryRow[]) =>
     api.post<{ domain: string; retired: number }>(`/v1/config/${domain}/retire`, { rows }).then((r) => r.data),
   getConfigState: () => api.get<{ domains: ConfigStateRow[] }>('/v1/config/state').then((r) => r.data.domains),
+  // Per-SACCO branding (D9): logo + brand colours; empty fields = default theme.
+  getBranding: () => api.get<SaccoBranding>('/v1/config/branding').then((r) => r.data),
+  putBranding: (payload: SaccoBranding) => api.put<{ saved: boolean }>('/v1/config/branding', payload).then((r) => r.data),
+  retireBranding: () => api.post<{ retired: boolean }>('/v1/config/branding/retire').then((r) => r.data),
   getConfigConflicts: () => api.get<{ conflicts: ConflictQueueEntry[] }>('/v1/config/conflicts').then((r) => r.data.conflicts),
   getImportReports: (limit = 50) => api.get<{ reports: ImportReportRow[] }>('/v1/admin/import/reports', { params: { limit } }).then((r) => r.data.reports),
   postImport: (domain: string, source: 'api' | 'file', dryRun: boolean) =>

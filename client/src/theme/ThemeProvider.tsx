@@ -38,6 +38,8 @@ import {
   type ThemeMode,
 } from './tokens';
 import { paperDarkTheme, paperLightTheme } from './paper';
+import { applyBrand } from './branding';
+import { useResolvedBranding } from './BrandProvider';
 import { useThemeMode } from './themeStore';
 import { getPreference, setPreference } from '../lib/db/preferences';
 
@@ -121,20 +123,39 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resolved: ResolvedTheme =
     mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
   const isDark = resolved === 'dark';
+  // Per-SACCO branding (D9) overlaid on the refined default theme. Empty fields
+  // fall through to the default tokens, so an unbranded/offline SACCO is unchanged.
+  const branding = useResolvedBranding();
 
-  const value = useMemo<ThemeContextValue>(
-    () => ({
+  const value = useMemo<ThemeContextValue>(() => {
+    const colors = applyBrand(isDark ? darkColors : lightColors, branding, isDark);
+    const basePaper = isDark ? paperDarkTheme : paperLightTheme;
+    // Carry the tenant brand onto Paper's primary/secondary/tertiary so Paper
+    // components (dialogs, menus) match; surfaces stay from the base theme.
+    const paper: MD3Theme =
+      branding.primary_color || branding.secondary_color || branding.accent_color
+        ? {
+            ...basePaper,
+            colors: {
+              ...basePaper.colors,
+              primary: colors.primary,
+              onPrimary: colors.onPrimary,
+              secondary: colors.secondary,
+              tertiary: colors.tertiary,
+            },
+          }
+        : basePaper;
+    return {
       mode,
       resolved,
       isDark,
-      colors: isDark ? darkColors : lightColors,
+      colors,
       statusColors: isDark ? darkStatusColors : statusColors,
       syncColors: isDark ? darkSyncColors : syncColors,
-      paper: isDark ? paperDarkTheme : paperLightTheme,
+      paper,
       setMode,
-    }),
-    [mode, resolved, isDark, setMode],
-  );
+    };
+  }, [mode, resolved, isDark, branding, setMode]);
 
   // Brief splash while Inter loads / preference hydrates. fontError still lets
   // the app render with fallback fonts rather than hanging.
