@@ -14,6 +14,7 @@ import {
   LoadingState,
   ErrorState,
   ProgressBar,
+  ParcelMap,
 } from '../../src/components';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { spacing, type } from '../../src/theme/tokens';
@@ -61,6 +62,12 @@ export default function PublicTrack() {
       <View style={{ marginTop: spacing.sm, marginBottom: spacing.md }}>
         <StatusChip status={track.data.status as ParcelStatus} testID="public-status" />
       </View>
+
+      {tracking.data ? (
+        <View style={{ marginBottom: spacing.md }}>
+          <ParcelMap tracking={tracking.data.tracking} testID="public-map" />
+        </View>
+      ) : null}
 
       {tracking.data ? <LocationPanel state={tracking.data.tracking} /> : null}
 

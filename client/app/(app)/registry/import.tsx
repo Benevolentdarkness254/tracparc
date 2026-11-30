@@ -19,6 +19,7 @@ import { useTheme } from '../../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../../src/theme/tokens';
 import { endpoints, type ImportOutcome } from '../../../src/lib/api/endpoints';
 import { apiErrorMessage } from '../../../src/lib/api/client';
+import { describeRow } from '../../../src/features/registry/describeRow';
 
 type Tone = 'neutral' | 'danger' | 'success';
 type ImportVars = { domain: string; source: 'api' | 'file'; dryRun: boolean };
@@ -186,8 +187,8 @@ export default function RegistryImportScreen() {
                   style={[styles.conflictRow, { borderBottomColor: colors.outlineVariant }]}
                 >
                   <Text style={[type.labelSm, { color: colors.onSurface }]}>{c.key}</Text>
-                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Existing: ${c.existing}`}</Text>
-                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Incoming: ${c.incoming}`}</Text>
+                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Existing: ${describeRow(c.existing)}`}</Text>
+                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Incoming: ${describeRow(c.incoming)}`}</Text>
                   <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{c.reason}</Text>
                 </View>
               ))}

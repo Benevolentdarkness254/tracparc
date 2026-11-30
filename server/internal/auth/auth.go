@@ -45,8 +45,21 @@ func NewRefreshToken() (plain, hash string) {
 	return plain, Hash(plain)
 }
 
-// IssueAccess signs a short-lived JWT carrying the user, SACCO tenant and role.
+// IssueAccess signs a short-lived JWT carrying the user, SACCO tenant and
+// role. Password logins use this (no step-up claim); OTP sign-ins and
+// step-up verifies use IssueAccessSU.
 func IssueAccess(userID, saccoID int64, role string) (string, error) {
+	return issue(userID, saccoID, role, time.Time{})
+}
+
+// IssueAccessSU signs an access token carrying the time the caller last
+// completed an OTP verification (`suv`). Sensitive actions (loss report)
+// require a fresh suv; password logins deliberately carry none.
+func IssueAccessSU(userID, saccoID int64, role string, suv time.Time) (string, error) {
+	return issue(userID, saccoID, role, suv)
+}
+
+func issue(userID, saccoID int64, role string, suv time.Time) (string, error) {
 	secret := os.Getenv("TRACPARC_JWT_SECRET")
 	if secret == "" {
 		return "", fmt.Errorf("TRACPARC_JWT_SECRET is required")
@@ -59,33 +72,45 @@ func IssueAccess(userID, saccoID int64, role string) (string, error) {
 		"iat":   now.Unix(),
 		"exp":   now.Add(AccessTTL).Unix(),
 	}
+	if !suv.IsZero() {
+		claims["suv"] = suv.Unix()
+	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }
 
 // ParseAccess validates an access token and returns its identity claims.
-func ParseAccess(token string) (userID, saccoID int64, role string, err error) {
+// suv is the zero time when the token was issued without one (password login).
+func ParseAccess(token string) (userID, saccoID int64, role string, suv time.Time, err error) {
 	secret := os.Getenv("TRACPARC_JWT_SECRET")
 	if secret == "" {
-		return 0, 0, "", fmt.Errorf("TRACPARC_JWT_SECRET is required")
+		return 0, 0, "", time.Time{}, fmt.Errorf("TRACPARC_JWT_SECRET is required")
 	}
 	parsed, err := jwt.Parse(token, func(t *jwt.Token) (any, error) {
 		return []byte(secret), nil
 	}, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
-		return 0, 0, "", err
+		return 0, 0, "", time.Time{}, err
 	}
 	claims, ok := parsed.Claims.(jwt.MapClaims)
 	if !ok || !parsed.Valid {
-		return 0, 0, "", fmt.Errorf("invalid token")
+		return 0, 0, "", time.Time{}, fmt.Errorf("invalid token")
 	}
 	sub, err := strconv.ParseInt(claims["sub"].(string), 10, 64)
 	if err != nil {
-		return 0, 0, "", fmt.Errorf("invalid sub claim")
+		return 0, 0, "", time.Time{}, fmt.Errorf("invalid sub claim")
 	}
 	sacco, err := strconv.ParseInt(claims["sacco"].(string), 10, 64)
 	if err != nil {
-		return 0, 0, "", fmt.Errorf("invalid sacco claim")
+		return 0, 0, "", time.Time{}, fmt.Errorf("invalid sacco claim")
 	}
 	r, _ := claims["role"].(string)
-	return sub, sacco, r, nil
+	switch v := claims["suv"].(type) {
+	case float64:
+		suv = time.Unix(int64(v), 0)
+	case string:
+		if u, err := strconv.ParseInt(v, 10, 64); err == nil {
+			suv = time.Unix(u, 0)
+		}
+	}
+	return sub, sacco, r, suv, nil
 }

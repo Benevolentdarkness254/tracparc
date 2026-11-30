@@ -2,17 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Redirect, Stack, usePathname } from 'expo-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '../src/lib/queryClient';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 import { BrandProvider } from '../src/theme/BrandProvider';
 import { BrandLogo } from '../src/components';
 import { bootstrapSession } from '../src/lib/api/client';
 import { useAuthStore } from '../src/lib/auth/authStore';
 import { startSync } from '../src/lib/sync/syncService';
-
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
-});
 
 // Routes reachable without a session: the two sign-in steps and the PUBLIC
 // tracking page (no identity, stripped projection — see api.md §3).

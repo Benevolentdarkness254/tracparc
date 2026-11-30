@@ -9,12 +9,13 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Screen, FormField, PrimaryButton, Snackbar, SelectField, type SelectOption } from '../../../src/components';
+import { Screen, FormField, PrimaryButton, Snackbar, SelectField, EmptyState, type SelectOption } from '../../../src/components';
 import { spacing, type } from '../../../src/theme/tokens';
 import { endpoints } from '../../../src/lib/api/endpoints';
 import { apiErrorMessage } from '../../../src/lib/api/client';
 import { rememberParcel, captureCustody } from '../../../src/lib/custody/capture';
 import { useSyncStore } from '../../../src/lib/sync/syncService';
+import { useAuthStore } from '../../../src/lib/auth/authStore';
 import { useTheme } from '../../../src/theme/ThemeProvider';
 
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -23,6 +24,7 @@ export default function RegisterParcel() {
   const router = useRouter();
   const { colors } = useTheme();
   const runSync = useSyncStore((s) => s.run);
+  const role = useAuthStore((s) => s.identity?.role);
   const [routeId, setRouteId] = useState<string | null>(null);
   const [manualRouteId, setManualRouteId] = useState('');
   const [senderName, setSenderName] = useState('');
@@ -100,6 +102,21 @@ export default function RegisterParcel() {
     } finally {
       setSaving(false);
     }
+  }
+
+  // A vehicle crew member drives a route: they take custody of parcels that
+  // depot staff registered, they never create one (ANCHOR §8). The server
+  // refuses the write too — the screen refuses it first, with a reason.
+  if (role === 'vehicle_crew') {
+    return (
+      <Screen title="Register parcel" onBack={() => router.back()} testID="register-screen">
+        <EmptyState
+          title="Crew cannot register parcels"
+          message="Only depot staff and managers register new parcels. A vehicle crew member records custody for the parcels on their vehicle."
+          testID="register-blocked"
+        />
+      </Screen>
+    );
   }
 
   return (

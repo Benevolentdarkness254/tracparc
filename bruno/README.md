@@ -9,7 +9,7 @@ replay and role-violation cases. Requests live in feature folders; each has a
 | Folder | Endpoints covered |
 |---|---|
 | `00-health.bru` (root) | `GET /healthz` |
-| `01-auth/` | OTP request, verify, refresh, refresh-replay (negative) |
+| `01-auth/` | OTP request, verify, refresh, refresh-replay (negative), password login (D10), set password, my credentials |
 | `08-track/` | public track, public tracking, unknown-code 404 |
 | `02-parcels/` | register, get, my list, my detail, rates |
 | `03-custody/` | batch events, replay duplicate, positions, authenticated tracking |
@@ -51,12 +51,31 @@ source. To obtain a real access token in JWT mode:
   token seeded by `tests/fixtures/seed.sql`); the test rotates and stores the
   new pair automatically.
 
+**D10 everyday sign-in:** since the auth redesign, `auth/05-login` (phone +
+password) is the normal way in. In a fresh test DB no account has a password
+yet, so `05-login` answers 401 `password_not_set` until you complete one OTP
+sign-in (`01-request-otp` → `02-verify-otp`) and set a password via
+`06-set-password`. Set `password` in the environment first (it is not
+committed). After that, `05-login` mints and stores a fresh pair.
+
 > In production (`DEV_AUTH=false`) the OTP plaintext is **never** logged, so
 > `auth/01-request-otp` → `02-verify-otp` cannot self-provision a token from the
 > logs. That is why the fixture seeds known refresh tokens. Against a dev
 > server, the OTP code *is* logged — copy it into `otp_code` for the OTP flow.
 
 ## Running
+
+For a manual proof run in **Bruno Desktop**, use `bruno/environments/Proof.bru`:
+`baseUrl` points at `http://localhost:8084` (a dedicated test instance, NOT the
+dev DB). Reset the fixture first with `make db-test-reset`, then run the
+collection against the proof server. Both `refresh_token` and `access_token`
+start empty; `03-refresh` needs the seeded `test-refresh-amina-0001` value, so
+the `refresh_token` value is the seeded TEST token `test-refresh-amina-0001`.
+
+> **Proof runs are destructive to the test fixture:** `01-auth/03-refresh`
+> rotates the seeded refresh token, consuming it. Always `make db-test-reset`
+> (and re-apply the seeded credentials) before each full collection run — the
+> same rule CI follows. If a run leaves the fixture dirty, reset it.
 
 ```sh
 # whole collection against the dev-header server

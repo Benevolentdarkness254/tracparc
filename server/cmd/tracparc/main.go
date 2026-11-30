@@ -49,6 +49,10 @@ type identity struct {
 	UserID  int64
 	SACCOID int64
 	Role    string
+	// OTPVerifiedAt is the JWT's `suv` claim: when the caller last
+	// completed an OTP verification. Zero means the session came from a
+	// password login (or DevAuth) and is too old for step-up gated actions.
+	OTPVerifiedAt time.Time
 }
 
 // identityKey is the gin context key under which the authenticate
@@ -56,9 +60,11 @@ type identity struct {
 const identityKey = "tracparc.identity"
 
 var (
-	errInvalidCode    = errors.New("invalid code")
-	errParcelNotMine  = errors.New("parcel not found")
-	errParcelRejected = errors.New("parcel registration rejected")
+	errInvalidCode            = errors.New("invalid code")
+	errReverificationRequired = errors.New("reverification required")
+	errInvalidCredentials     = errors.New("invalid credentials")
+	errParcelNotMine          = errors.New("parcel not found")
+	errParcelRejected         = errors.New("parcel registration rejected")
 )
 
 // apiError carries an HTTP status + message out of a db.WithTx closure so a
@@ -191,12 +197,13 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	}
 	r.POST("/v1/auth/otp", rateLimit(5, cfg.DisableRateLimit), requestOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
 	r.POST("/v1/auth/otp/verify", rateLimit(10, cfg.DisableRateLimit), verifyOtp(pool))
-	r.POST("/v1/auth/refresh", rateLimit(30, cfg.DisableRateLimit), refreshSession(pool))
+	r.POST("/v1/auth/login", rateLimit(10, cfg.DisableRateLimit), loginWithPassword(pool, cfg))
+	r.POST("/v1/auth/refresh", rateLimit(30, cfg.DisableRateLimit), refreshSession(pool, cfg))
 	r.GET("/v1/track/:code", rateLimit(60, cfg.DisableRateLimit), getPublicParcel(pool))
 	r.GET("/v1/track/:code/tracking", rateLimit(60, cfg.DisableRateLimit), getPublicTracking(pool))
 
 	// authenticated
-	v1 := r.Group("/v1", authenticate(cfg.DevAuth))
+	v1 := r.Group("/v1", authenticate(cfg))
 	{
 		v1.POST("/parcels", postParcel(pool))
 		v1.POST("/events", postEvents(pool))
@@ -205,8 +212,30 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.GET("/rates", getRates(pool))
 		v1.GET("/my/parcels", myParcels(pool))
 		v1.GET("/my/parcels/:code", myParcel(pool))
+		// Staff-scoped parcel views (ANCHOR §8): the depot counter queue and
+		// the crew's on-board load. The customer list stays phone-scoped, and
+		// a crew member never gets the whole SACCO's parcels.
+		v1.GET("/depot/parcels", depotParcels(pool))
+		v1.GET("/vehicle/parcels", vehicleParcels(pool))
+		// The crew roster and the vehicle manifest (D12). The roster states
+		// who drives which truck — that assignment is what scopes a crew
+		// member's custody authority. The manifest is derived from the log:
+		// it is what is already on the truck before the depot loads more.
+		v1.GET("/vehicles/:id/manifest", vehicleManifest(pool))
+		v1.GET("/crew-assignments", listCrewAssignments(pool))
+		v1.POST("/crew-assignments", assignCrew(pool))
 		v1.GET("/my/notifications", myNotifications(pool))
 		v1.POST("/positions", postPositions(pool))
+		v1.POST("/auth/password", setPassword(pool))
+		v1.GET("/my/credentials", myCredentials(pool, cfg))
+
+		// The account area and the technical issue queue. An issue report is
+		// NOT a custody record — it never touches the parcel event log — it is
+		// append-only and tenant-scoped on its own. Any signed-in user may
+		// raise one; only the technical admins and the ops manager read them.
+		v1.GET("/my/profile", myProfile(pool))
+		v1.POST("/issue-reports", postIssueReport(pool))
+		v1.GET("/admin/issue-reports", listIssueReports(pool))
 
 		// Sprint 3 — complaint ticketing (ANCHOR §13 vi) + loss reporting (§13 v).
 		// Customers raise and watch their own tickets; ops managers run the
@@ -216,6 +245,10 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.GET("/my/complaints", myComplaints(pool))
 		v1.GET("/my/complaints/:id", myComplaint(pool))
 		v1.GET("/complaints", listComplaints(pool))
+		// Static sibling of /complaints/:id — Gin prefers it over the
+		// parameterised route, so "assignees" never resolves as a ticket id.
+		v1.GET("/complaints/assignees", complaintAssignees(pool))
+		v1.GET("/complaints/:id", getComplaint(pool))
 		v1.PATCH("/complaints/:id", patchComplaint(pool))
 		v1.GET("/parcels/:code/loss-report", lossReport(pool))
 
@@ -461,6 +494,11 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
 		Code  string `json:"code"  binding:"required,len=6,numeric"`
+		// Purpose "stepup" is a re-verification for a sensitive action, not
+		// a sign-in: it issues a short-lived access token carrying `suv`
+		// and deliberately NO refresh token, so a step-up can't mint a
+		// parallel long-lived session.
+		Purpose string `json:"purpose"`
 	}
 	return func(c *gin.Context) {
 		var req request
@@ -479,6 +517,7 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			outNotProvisioned
 		)
 		outcome := outOK
+		stepUp := req.Purpose == "stepup"
 		var access, refresh string
 		err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
 			var codeHash string
@@ -534,14 +573,22 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			// Pre-tenant write, through the SECURITY DEFINER door —
 			// refresh_tokens keeps its owner-only policy (see migration
 			// 000002). Only the hash is stored, like otp_codes.
-			plain, hash := auth.NewRefreshToken()
+			// Stamp the re-verification clock either way — a step-up IS
+			// an OTP verification for cadence purposes.
 			if _, err := tx.Exec(c.Request.Context(),
-				`SELECT auth_store_refresh_token($1, $2, $3)`,
-				userID, hash, auth.RefreshTTL.Seconds()); err != nil {
+				`SELECT auth_touch_otp_verified($1)`, userID); err != nil {
 				return err
 			}
-			refresh = plain
-			access, err = auth.IssueAccess(userID, saccoID, role)
+			if !stepUp {
+				plain, hash := auth.NewRefreshToken()
+				if _, err := tx.Exec(c.Request.Context(),
+					`SELECT auth_store_refresh_token($1, $2, $3)`,
+					userID, hash, auth.RefreshTTL.Seconds()); err != nil {
+					return err
+				}
+				refresh = plain
+			}
+			access, err = auth.IssueAccessSU(userID, saccoID, role, time.Now())
 			return err
 		})
 		if err != nil {
@@ -555,6 +602,10 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 		case outNotProvisioned:
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "phone not provisioned"})
 		default:
+			if stepUp {
+				c.JSON(http.StatusOK, gin.H{"access_token": access, "step_up": true})
+				return
+			}
 			c.JSON(http.StatusOK, gin.H{
 				"access_token":  access,
 				"refresh_token": refresh,
@@ -566,7 +617,7 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 // refreshSession rotates a session: a refresh token is SINGLE-USE. A stolen
 // refresh token is therefore only usable once, and the theft surfaces as
 // the legitimate client's next refresh failing.
-func refreshSession(pool *db.Pool) gin.HandlerFunc {
+func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	type request struct {
 		RefreshToken string `json:"refresh_token" binding:"required"`
 	}
@@ -604,6 +655,27 @@ func refreshSession(pool *db.Pool) gin.HandlerFunc {
 				return err
 			}
 
+			// D10: password-authenticated sessions may not ride refresh
+			// tokens forever. If the caller has not completed an OTP
+			// verification inside the configured window, refuse with
+			// reverification_required. errReverificationRequired is an
+			// error, so InTx rolls the consume back — the refresh token is
+			// NOT burned, it just cannot mint new sessions until the caller
+			// re-verifies with OTP (which also mints a fresh pair anyway).
+			var lastOtp *time.Time
+			err = tx.QueryRow(c.Request.Context(), `
+                                SELECT last_otp_verified_at
+                                FROM auth_credentials_by_user($1)`, userID).Scan(&lastOtp)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errReverificationRequired
+			}
+			if err != nil {
+				return err
+			}
+			if lastOtp == nil || time.Since(*lastOtp) > time.Duration(cfg.ReauthMaxAgeDays)*24*time.Hour {
+				return errReverificationRequired
+			}
+
 			plain, newHash := auth.NewRefreshToken()
 			if _, err := tx.Exec(c.Request.Context(),
 				`SELECT auth_store_refresh_token($1, $2, $3)`,
@@ -618,6 +690,11 @@ func refreshSession(pool *db.Pool) gin.HandlerFunc {
 		switch {
 		case errors.Is(err, errInvalidCode):
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid session"})
+		case errors.Is(err, errReverificationRequired):
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "verification required",
+				"code":  "reverification_required",
+			})
 		case err != nil:
 			slog.Error("refresh", "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -627,6 +704,243 @@ func refreshSession(pool *db.Pool) gin.HandlerFunc {
 				"refresh_token": refresh,
 			})
 		}
+	}
+}
+
+// loginWithPassword is the everyday sign-in (D10). It is deliberately
+// non-enumerable: unknown phone, wrong password and every other failure
+// answer with the same 401. The only exceptions are the states the client
+// must be told about to recover: password_not_set (sign in with a code
+// first), account_locked (back off), reverification_required (OTP due).
+func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
+	type request struct {
+		Phone    string `json:"phone" binding:"required"`
+		Password string `json:"password" binding:"required"`
+	}
+	return func(c *gin.Context) {
+		var req request
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		var userID, saccoID int64
+		var role string
+		var hash *string
+		var failedAttempts int
+		var lockedUntil, lastOtp *time.Time
+		err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
+			var u int64
+			var s int64
+			var r string
+			qerr := tx.QueryRow(c.Request.Context(), `
+                                SELECT user_id, sacco_id, role, password_hash,
+                                       failed_attempts, locked_until, last_otp_verified_at
+                                FROM auth_credentials_by_phone($1)`, req.Phone).
+				Scan(&u, &s, &r, &hash, &failedAttempts, &lockedUntil, &lastOtp)
+			if errors.Is(qerr, pgx.ErrNoRows) {
+				return errInvalidCredentials
+			}
+			if qerr != nil {
+				return qerr
+			}
+			userID, saccoID, role = u, s, r
+			return nil
+		})
+		if errors.Is(err, errInvalidCredentials) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+			return
+		}
+		if err != nil {
+			slog.Error("login lookup", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if lockedUntil != nil && time.Now().Before(*lockedUntil) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "account temporarily locked",
+				"code":  "account_locked",
+			})
+			return
+		}
+		if hash == nil {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error": "no password set; sign in with a one-time code to create one",
+				"code":  "password_not_set",
+			})
+			return
+		}
+		if !auth.VerifyPassword(*hash, req.Password) {
+			if _, err := pool.Exec(c.Request.Context(),
+				`SELECT auth_login_failure($1)`, userID); err != nil {
+				slog.Error("login failure count", "err", err)
+			}
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+			return
+		}
+		// D10: refuse sign-in when the re-verification window lapsed.
+		if lastOtp == nil || time.Since(*lastOtp) > time.Duration(cfg.ReauthMaxAgeDays)*24*time.Hour {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "verification required",
+				"code":  "reverification_required",
+			})
+			return
+		}
+		if _, err := pool.Exec(c.Request.Context(),
+			`SELECT auth_login_success($1)`, userID); err != nil {
+			slog.Error("login success reset", "err", err)
+		}
+		var access, refresh string
+		err = db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
+			plain, hash := auth.NewRefreshToken()
+			if _, err := tx.Exec(c.Request.Context(),
+				`SELECT auth_store_refresh_token($1, $2, $3)`,
+				userID, hash, auth.RefreshTTL.Seconds()); err != nil {
+				return err
+			}
+			refresh = plain
+			var err error
+			access, err = auth.IssueAccess(userID, saccoID, role)
+			return err
+		})
+		if err != nil {
+			slog.Error("login issue", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"access_token":  access,
+			"refresh_token": refresh,
+		})
+	}
+}
+
+// setPassword creates or replaces the caller's password. Two paths:
+//   - No password set yet (first-time provisioning): requires a fresh
+//     `suv` in the JWT — i.e. the caller just completed an OTP verify.
+//   - Password exists: requires the current password.
+//
+// Changing the password on a fresh OTP (no current password) is NOT
+// allowed — a stolen step-up token must not be able to hijack the
+// account silently. OTP-only reset flows through the same first-time
+// path only when no password exists yet; once set, current password is
+// required.
+func setPassword(pool *db.Pool) gin.HandlerFunc {
+	type request struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password" binding:"required"`
+	}
+	return func(c *gin.Context) {
+		id := identityOf(c)
+		var req request
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if err := auth.ValidatePassword(req.NewPassword); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		var currentHash *string
+		err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
+			var h *string
+			qerr := tx.QueryRow(c.Request.Context(), `
+                                SELECT password_hash
+                                FROM auth_credentials_by_user($1)`, id.UserID).Scan(&h)
+			if errors.Is(qerr, pgx.ErrNoRows) {
+				currentHash = nil
+				return nil // no credentials row yet -> first-time set
+			}
+			if qerr != nil {
+				return qerr
+			}
+			currentHash = h
+			return nil
+		})
+		if err != nil {
+			slog.Error("password lookup", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if currentHash == nil {
+			// First-time set: fresh OTP proof in the JWT required.
+			if id.OTPVerifiedAt.IsZero() || time.Since(id.OTPVerifiedAt) > 10*time.Minute {
+				c.JSON(http.StatusForbidden, gin.H{
+					"error": "verification required",
+					"code":  "step_up_required",
+				})
+				return
+			}
+		} else {
+			if req.CurrentPassword == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "current_password is required"})
+				return
+			}
+			if !auth.VerifyPassword(*currentHash, req.CurrentPassword) {
+				c.JSON(http.StatusUnauthorized, gin.H{
+					"error": "current password does not match",
+					"code":  "wrong_password",
+				})
+				return
+			}
+		}
+		newHash, err := auth.HashPassword(req.NewPassword)
+		if err != nil {
+			slog.Error("password hash", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if _, err := pool.Exec(c.Request.Context(),
+			`SELECT auth_set_password($1, $2)`, id.UserID, newHash); err != nil {
+			slog.Error("password save", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"password_set": true})
+	}
+}
+
+// myCredentials tells the client what it needs to route the user into the
+// right auth posture: has a password been created, and is the 30-day
+// re-verification window lapsed for password-authenticated use?
+func myCredentials(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := identityOf(c)
+		var hash *string
+		var lastOtp *time.Time
+		found := true
+		var phone string
+		// callerPhone reads users, which is tenant-scoped under RLS — it must
+		// run inside WithTx with the caller's SACCO, or the policy raises
+		// "tenant context missing" (P0001). The SECURITY DEFINER door works
+		// anywhere, but keeping both reads in one tenant transaction is simpler.
+		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
+			var perr error
+			phone, perr = callerPhone(c.Request.Context(), tx, id.UserID)
+			if perr != nil {
+				return perr
+			}
+			qerr := tx.QueryRow(c.Request.Context(), `
+                                SELECT password_hash, last_otp_verified_at
+                                FROM auth_credentials_by_user($1)`, id.UserID).Scan(&hash, &lastOtp)
+			if errors.Is(qerr, pgx.ErrNoRows) {
+				found = false
+				return nil
+			}
+			return qerr
+		})
+		if err != nil {
+			slog.Error("credentials lookup", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		passwordSet := found && hash != nil
+		reauthDue := !found || lastOtp == nil ||
+			time.Since(*lastOtp) > time.Duration(cfg.ReauthMaxAgeDays)*24*time.Hour
+		c.JSON(http.StatusOK, gin.H{
+			"password_set": passwordSet,
+			"reauth_due":   reauthDue,
+			"phone":        phone,
+		})
 	}
 }
 
@@ -799,18 +1113,29 @@ func staffRole(role string) bool {
 	return false
 }
 
+// wideStaffRole is the staff that may see the whole SACCO's parcel list.
+// A vehicle crew member is deliberately NOT widened: their scope is the
+// vehicle they drive (GET /v1/vehicle/parcels), and the customer list must
+// not become a back door around it (ANCHOR §8).
+func wideStaffRole(role string) bool {
+	return staffRole(role) && role != "vehicle_crew"
+}
+
 // myParcels lists the parcels addressed to or from the caller — the
 // user-based view that code lookup (§2.6, §6.4) cannot answer.
 func myParcels(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
 		type row struct {
-			ID        int64     `json:"id"`
-			Code      string    `json:"code"`
-			MyRole    string    `json:"my_role"` // "sender" | "recipient" | "staff"
-			Status    string    `json:"status"`
-			LastEvent string    `json:"last_event"`
-			CreatedAt time.Time `json:"created_at"`
+			ID          int64     `json:"id"`
+			Code        string    `json:"code"`
+			MyRole      string    `json:"my_role"` // "sender" | "recipient" | "staff"
+			OtherName   string    `json:"other_name"`
+			Origin      string    `json:"origin"`
+			Destination string    `json:"destination"`
+			Status      string    `json:"status"`
+			LastEvent   string    `json:"last_event"`
+			CreatedAt   time.Time `json:"created_at"`
 		}
 		out := make([]row, 0, 8)
 		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
@@ -819,24 +1144,40 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 				`SELECT phone FROM users WHERE id = $1`, id.UserID).Scan(&phone); err != nil {
 				return err
 			}
-			// Staff (depot handlers, crew, ops) register parcels for customers
+			// Staff (depot handlers, ops) register parcels for customers
 			// whose phones are not theirs, so a phone-scoped list hides the
 			// parcels they just created (bug: "cannot see any parcel I register
-			// after refresh"). Staff see the whole SACCO list instead.
-			if staffRole(id.Role) {
+			// after refresh"). They see the whole SACCO list instead.
+			//
+			// A vehicle crew member is NOT widened: they drive a vehicle and
+			// work with what is on board (GET /v1/vehicle/parcels), never the
+			// whole SACCO's parcels.
+			if wideStaffRole(id.Role) {
 				phone = ""
 			}
+			// A customer is often BOTH sides of different parcels: they send
+			// one to someone and receive another from someone else. The list
+			// therefore matches on EITHER phone, and other_name names the
+			// counterpart so the two groups are distinguishable ("sent to
+			// them" vs "sent to me"). The phone is not echoed back — the
+			// counterpart's number is not the caller's business.
 			rows, err := tx.Query(c.Request.Context(), `
                                 SELECT p.id,
                                        p.code,
                                        CASE WHEN $1 <> '' AND p.sender_phone = $1 THEN 'sender'
                                             WHEN $1 <> '' THEN 'recipient'
                                             ELSE 'staff' END,
+                                       CASE WHEN $1 <> '' AND p.sender_phone = $1 THEN p.recipient_name
+                                            WHEN $1 <> '' THEN p.sender_name
+                                            ELSE '' END,
+                                       r.origin,
+                                       r.destination,
                                        ps.status,
                                        COALESCE(ps.last_event, ''),
                                        p.created_at
                                 FROM parcels p
                                 JOIN parcel_status ps ON ps.parcel_id = p.id
+                                JOIN routes r ON r.id = p.route_id
                                 WHERE $1 = '' OR p.sender_phone = $1 OR p.recipient_phone = $1
                                 ORDER BY p.created_at DESC, p.id DESC`, phone)
 			if err != nil {
@@ -845,7 +1186,8 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 			defer rows.Close()
 			for rows.Next() {
 				var r row
-				if err := rows.Scan(&r.ID, &r.Code, &r.MyRole, &r.Status,
+				if err := rows.Scan(&r.ID, &r.Code, &r.MyRole, &r.OtherName,
+					&r.Origin, &r.Destination, &r.Status,
 					&r.LastEvent, &r.CreatedAt); err != nil {
 					return err
 				}
@@ -880,13 +1222,14 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
 			// Staff may open any parcel in the SACCO: they register parcels
 			// for customers, so a phone-scoped "mine" check would hide their
-			// own work (same widening as myParcels above). The widening is
+			// own work (same widening as myParcels above). A crew member is
+			// excluded for the same reason as in myParcels. The widening is
 			// still TENANT-scoped: this EXISTS runs inside WithTx (RLS on
 			// parcels), so another SACCO's code yields false → 404. That gate
 			// matters because public_track() below is SECURITY DEFINER — it
 			// deliberately bypasses RLS for the world-readable public door, so
 			// the tenant check must happen here, before we call it.
-			mine := staffRole(id.Role)
+			mine := wideStaffRole(id.Role)
 			if mine {
 				if err := tx.QueryRow(c.Request.Context(),
 					`SELECT EXISTS (SELECT 1 FROM parcels p WHERE p.code = $1)`,
@@ -1088,9 +1431,9 @@ func getRates(pool *db.Pool) gin.HandlerFunc {
 // a JWT verified against the OTP-issued session — never headers. The
 // header path must never activate in production, so it exists solely
 // behind the explicit dev flag.
-func authenticate(devAuth bool) gin.HandlerFunc {
+func authenticate(cfg config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if devAuth {
+		if cfg.DevAuth {
 			uid, err1 := strconv.ParseInt(c.GetHeader("X-User-Id"), 10, 64)
 			sid, err2 := strconv.ParseInt(c.GetHeader("X-Sacco-Id"), 10, 64)
 			if err1 != nil || err2 != nil || uid == 0 || sid == 0 {
@@ -1098,8 +1441,11 @@ func authenticate(devAuth bool) gin.HandlerFunc {
 					gin.H{"error": "X-User-Id and X-Sacco-Id required in dev mode"})
 				return
 			}
+			// DevAuth stands in for a fresh OTP sign-in so the step-up
+			// gate stays usable in local dev; real JWT sessions carry suv.
 			c.Set(identityKey, identity{
 				UserID: uid, SACCOID: sid, Role: c.GetHeader("X-Role"),
+				OTPVerifiedAt: time.Now(),
 			})
 			c.Next()
 			return
@@ -1111,13 +1457,13 @@ func authenticate(devAuth bool) gin.HandlerFunc {
 				gin.H{"error": "authentication required"})
 			return
 		}
-		uid, sid, role, err := auth.ParseAccess(strings.TrimPrefix(h, prefix))
+		uid, sid, role, suv, err := auth.ParseAccess(strings.TrimPrefix(h, prefix))
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized,
 				gin.H{"error": "invalid token"})
 			return
 		}
-		c.Set(identityKey, identity{UserID: uid, SACCOID: sid, Role: role})
+		c.Set(identityKey, identity{UserID: uid, SACCOID: sid, Role: role, OTPVerifiedAt: suv})
 		c.Next()
 	}
 }
@@ -1255,22 +1601,27 @@ func respondErr(c *gin.Context, err error, logMsg string) {
 }
 
 // complaintRow is the shared projection for ticket reads. Customer views
-// leave the ops-only fields (raised_by_name, assigned_to id) empty.
+// leave the staff-only fields (raised_by_name, raised_by_phone, assigned_to id)
+// empty. The raiser's phone is what lets staff ACTUALLY reach the customer
+// behind a ticket — the CRM endpoint searches by phone, so without it a
+// delegated complaint is unworkable for the depot handler who must resolve it
+// locally (ANCHOR §13 vi).
 type complaintRow struct {
-	ID           int64      `json:"id"`
-	Ticket       string     `json:"ticket"`
-	ParcelCode   string     `json:"parcel_code"`
-	IssueType    string     `json:"issue_type"`
-	Description  string     `json:"description"`
-	Status       string     `json:"status"`
-	Response     *string    `json:"response"`
-	Resolution   *string    `json:"resolution"`
-	RaisedByName string     `json:"raised_by_name,omitempty"`
-	AssignedTo   *int64     `json:"assigned_to,omitempty"`
-	AssignedName *string    `json:"assigned_to_name,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	ClosedAt     *time.Time `json:"closed_at"`
+	ID            int64      `json:"id"`
+	Ticket        string     `json:"ticket"`
+	ParcelCode    string     `json:"parcel_code"`
+	IssueType     string     `json:"issue_type"`
+	Description   string     `json:"description"`
+	Status        string     `json:"status"`
+	Response      *string    `json:"response"`
+	Resolution    *string    `json:"resolution"`
+	RaisedByName  string     `json:"raised_by_name,omitempty"`
+	RaisedByPhone string     `json:"raised_by_phone,omitempty"`
+	AssignedTo    *int64     `json:"assigned_to,omitempty"`
+	AssignedName  *string    `json:"assigned_to_name,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	ClosedAt      *time.Time `json:"closed_at"`
 }
 
 // postComplaint lets a customer raise a ticket against a parcel they own
@@ -1413,7 +1764,9 @@ func myComplaint(pool *db.Pool) gin.HandlerFunc {
 
 // listComplaints is the ops queue. Ops managers see every ticket in the
 // tenant; depot handlers see only the tickets assigned to them. ?status=
-// filters by workflow state.
+// filters by workflow state. Staff rows carry the raiser's name and phone:
+// the depot handler resolves the ticket locally and must be able to reach the
+// customer who raised it.
 func listComplaints(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1431,7 +1784,7 @@ func listComplaints(pool *db.Pool) gin.HandlerFunc {
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
 			rows, err := tx.Query(ctx, `
 				SELECT c.id, p.code, c.issue_type, c.description, c.status,
-				       c.response, c.resolution, ru.name, c.assigned_to, au.name,
+				       c.response, c.resolution, ru.name, ru.phone, c.assigned_to, au.name,
 				       c.created_at, c.updated_at, c.closed_at
 				FROM complaints c
 				JOIN parcels p ON p.id = c.parcel_id
@@ -1448,7 +1801,7 @@ func listComplaints(pool *db.Pool) gin.HandlerFunc {
 				var r complaintRow
 				if err := rows.Scan(&r.ID, &r.ParcelCode, &r.IssueType, &r.Description,
 					&r.Status, &r.Response, &r.Resolution, &r.RaisedByName,
-					&r.AssignedTo, &r.AssignedName,
+					&r.RaisedByPhone, &r.AssignedTo, &r.AssignedName,
 					&r.CreatedAt, &r.UpdatedAt, &r.ClosedAt); err != nil {
 					return err
 				}
@@ -1462,6 +1815,108 @@ func listComplaints(pool *db.Pool) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"complaints": out})
+	}
+}
+
+// getComplaint is the staff-side read of one ticket. An ops manager may open
+// any ticket in the tenant; a depot handler only a ticket assigned to them —
+// the same visibility rule the queue applies, so the detail screen can never
+// show a ticket the queue would not list. A ticket the caller may not see is
+// 404, not 403: the customer endpoint answers 404 for a ticket that is not
+// theirs, and a visible-but-forbidden answer would leak that it exists.
+// Staff rows carry the raiser's name and phone so the ticket can be worked
+// locally — the depot handler needs to call the customer behind it.
+func getComplaint(pool *db.Pool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := identityOf(c)
+		if id.Role != "parcel_ops_manager" && id.Role != "depot_handler" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "only ops managers and depot handlers view complaint tickets"})
+			return
+		}
+		cid, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid complaint id"})
+			return
+		}
+		var assigneeFilter *int64
+		if id.Role == "depot_handler" {
+			assigneeFilter = &id.UserID
+		}
+		ctx := c.Request.Context()
+		var r complaintRow
+		err = db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+			err := tx.QueryRow(ctx, `
+				SELECT c.id, p.code, c.issue_type, c.description, c.status,
+				       c.response, c.resolution, ru.name, ru.phone, c.assigned_to, au.name,
+				       c.created_at, c.updated_at, c.closed_at
+				FROM complaints c
+				JOIN parcels p ON p.id = c.parcel_id
+				JOIN users ru ON ru.id = c.raised_by
+				LEFT JOIN users au ON au.id = c.assigned_to
+				WHERE c.id = $1
+				  AND ($2::bigint IS NULL OR c.assigned_to = $2::bigint)`,
+				cid, assigneeFilter).Scan(&r.ID, &r.ParcelCode, &r.IssueType, &r.Description,
+				&r.Status, &r.Response, &r.Resolution, &r.RaisedByName, &r.RaisedByPhone,
+				&r.AssignedTo, &r.AssignedName,
+				&r.CreatedAt, &r.UpdatedAt, &r.ClosedAt)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return &apiError{http.StatusNotFound, "complaint not found"}
+			}
+			return err
+		})
+		if err != nil {
+			respondErr(c, err, "complaint")
+			return
+		}
+		r.Ticket = complaint.Ticket(r.ID)
+		c.JSON(http.StatusOK, gin.H{"complaint": r})
+	}
+}
+
+// complaintAssignees lists the depot handlers a ticket can be delegated to.
+// ANCHOR §13 vi: the parcel ops manager assigns complaints to depot
+// managers/handlers, who then resolve them locally — so the picker offers
+// handlers, not the whole customer base. Ops only: assigning is an ops act.
+func complaintAssignees(pool *db.Pool) gin.HandlerFunc {
+	type assignee struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	return func(c *gin.Context) {
+		id := identityOf(c)
+		if id.Role != "parcel_ops_manager" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "only ops managers assign tickets"})
+			return
+		}
+		ctx := c.Request.Context()
+		out := make([]assignee, 0, 8)
+		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+			rows, err := tx.Query(ctx, `
+				SELECT u.id, u.name
+				FROM users u
+				JOIN roles r ON r.id = u.role_id
+				WHERE u.sacco_id = $1
+				  AND r.name = 'depot_handler'
+				  AND u.retired_at IS NULL
+				ORDER BY u.name`, id.SACCOID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var a assignee
+				if err := rows.Scan(&a.ID, &a.Name); err != nil {
+					return err
+				}
+				out = append(out, a)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			respondErr(c, err, "complaint assignees")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"assignees": out})
 	}
 }
 
@@ -1588,6 +2043,16 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 	}
 	return func(c *gin.Context) {
 		id := identityOf(c)
+		// D10 step-up: this report compiles actor identity onto the custody
+		// record — the one action we require a fresh OTP for. Fresh means
+		// verified within the last 10 minutes, regardless of session age.
+		if id.OTPVerifiedAt.IsZero() || time.Since(id.OTPVerifiedAt) > 10*time.Minute {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "verification required",
+				"code":  "step_up_required",
+			})
+			return
+		}
 		code := c.Param("code")
 		ctx := c.Request.Context()
 		var (

@@ -41,3 +41,28 @@ export const EVENT_FORMS: EventFormSpec[] = [
 export function formFor(type: string): EventFormSpec | undefined {
   return EVENT_FORMS.find((form) => form.type === type);
 }
+
+// Which roles may originate each event. This mirrors the server's role matrix
+// (server/internal/custody/ingest.go): the capture form must not offer an
+// event the API will refuse, and a crew member must not be shown the depot
+// counter's forms (price, payment, ID, release).
+//
+// `dispatched` is the depot counter's hand-over to the vehicle: the parcel
+// physically changes hands there, so only the depot may record it. The crew
+// records the journey instead (in_transit, arrived).
+export const EVENT_ROLES: Record<string, string[]> = {
+  price_confirmed: ['depot_handler', 'parcel_ops_manager'],
+  payment_confirmed: ['depot_handler', 'parcel_ops_manager'],
+  id_issued: ['depot_handler', 'parcel_ops_manager'],
+  dispatched: ['depot_handler'],
+  in_transit: ['vehicle_crew'],
+  arrived: ['depot_handler', 'vehicle_crew'],
+  released: ['depot_handler', 'parcel_ops_manager'],
+};
+
+// The forms a role may originate. An unknown role keeps every form: the
+// server is the real gate, and the identity may still be loading.
+export function formsForRole(role?: string): EventFormSpec[] {
+  if (!role) return EVENT_FORMS;
+  return EVENT_FORMS.filter((form) => EVENT_ROLES[form.type]?.includes(role));
+}

@@ -10,6 +10,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, spacing, type } from '../theme/tokens';
 import { useResponsive } from '../theme/responsive';
+import { AccountAvatar } from '../features/account/AccountAvatar';
 
 export interface AppBarProps {
   title: string;
@@ -68,6 +69,10 @@ export function AppBar({ title, onBack, right, testID }: AppBarProps) {
         </Row>
       </Host>
       <View style={styles.right}>{right}</View>
+      {/* The avatar is the account door. Every screen with an app bar shows
+          it, so who you are — and the way out (sign out) and the way to report
+          a technical problem — is always one tap away, not only on Home. */}
+      <AccountAvatar testID="appbar-avatar" />
     </View>
   );
 }

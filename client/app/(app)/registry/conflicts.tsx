@@ -14,6 +14,7 @@ import {
 import { useTheme } from '../../../src/theme/ThemeProvider';
 import { spacing, type } from '../../../src/theme/tokens';
 import { useConflicts } from '../../../src/features/registry/useRegistry';
+import { describeRow } from '../../../src/features/registry/describeRow';
 
 export default function RegistryConflictsScreen() {
   const router = useRouter();
@@ -59,8 +60,12 @@ export default function RegistryConflictsScreen() {
                   style={[styles.row, { borderBottomColor: colors.outlineVariant }]}
                 >
                   <Text style={[type.labelSm, { color: colors.onSurface }]}>{c.key}</Text>
-                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Existing: ${c.existing}`}</Text>
-                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{`Incoming: ${c.incoming}`}</Text>
+                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                    {`Existing: ${describeRow(c.existing)}`}
+                  </Text>
+                  <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                    {`Incoming: ${describeRow(c.incoming)}`}
+                  </Text>
                   <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{c.reason}</Text>
                 </View>
               ))}

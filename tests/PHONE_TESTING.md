@@ -38,7 +38,8 @@ from the phone over the LAN.
 - Expo Go installed on the phone (Play Store).
 - Firewall allows inbound TCP **8081**, **8082**, and Metro's websocket port
   (**8083**) — if the phone can't connect, this is the first thing to check.
-- Seeded test database (`tracparc_test`) — the fixture users are listed below.
+- Seeded test database (`tracparc_test`) — the fixture users are listed below,
+  and they share the demo password `tracparc2026` (`make demo-password`).
 
 ## Step 1 — Backend on 8081 (JWT mode, OTP logged)
 
@@ -110,14 +111,29 @@ Seeded users in `tracparc_test`:
 | `+254700000004` | Grace Wanjiru | sender |
 | `+254700000005` | Faith Achieng | depot_handler |
 
-1. On the login screen enter `+254700000001`, request the OTP.
-2. Read the code from the **8081 backend** log:
-   ```sh
-   grep 'otp issued' /tmp/opencode/tracparc-phone-server.log | tail -1
-   ```
-   Each new request overwrites the code — use the latest `code=NNNNNN`.
-3. Enter the 6-digit code. After login the app auto-refreshes tokens, so one
-   login lasts the whole session.
+They share **one** password — `tracparc2026` — so a demo never depends on
+reading a one-time code out of a log while presenting:
+
+1. On the login screen enter the phone, e.g. `+254700000001`.
+2. Enter the password `tracparc2026` and tap **Sign in**.
+
+If the database predates the demo credential, apply it once:
+
+```sh
+cd ~/Codespace/tracparc
+make demo-password OWNER_URL='postgres://tracparc_owner@localhost:5432/tracparc_test?sslmode=disable'
+```
+
+The one-time code still exists for recovery — **"Sign in with a code instead"**
+on the login screen. Request the code, then read it from the **8081 backend**
+log:
+
+```sh
+grep 'otp issued' /tmp/opencode/tracparc-phone-server.log | tail -1
+```
+
+Each new request overwrites the code — use the latest `code=NNNNNN`. After
+login the app auto-refreshes tokens, so one login lasts the whole session.
 
 ## Step 6 — Smoke test
 

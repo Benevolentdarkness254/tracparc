@@ -26,24 +26,47 @@ func TestAccessRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	uid, sid, role, err := ParseAccess(tok)
+	uid, sid, role, suv, err := ParseAccess(tok)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if uid != 7 || sid != 3 || role != "depot_handler" {
 		t.Fatalf("got %d/%d/%q", uid, sid, role)
 	}
+	if !suv.IsZero() {
+		t.Fatal("password token must not carry suv")
+	}
+}
+
+func TestAccessSURoundTrip(t *testing.T) {
+	t.Setenv("TRACPARC_JWT_SECRET", "test-secret")
+
+	suv := time.Now()
+	tok, err := IssueAccessSU(7, 3, "depot_handler", suv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, sid, role, gotSuv, err := ParseAccess(tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != 7 || sid != 3 || role != "depot_handler" {
+		t.Fatalf("got %d/%d/%q", uid, sid, role)
+	}
+	if gotSuv.Unix() != suv.Unix() {
+		t.Fatalf("suv round trip: got %v want %v", gotSuv, suv)
+	}
 }
 
 func TestParseRejectsGarbage(t *testing.T) {
 	t.Setenv("TRACPARC_JWT_SECRET", "test-secret")
-	if _, _, _, err := ParseAccess("not-a-token"); err == nil {
+	if _, _, _, _, err := ParseAccess("not-a-token"); err == nil {
 		t.Fatal("garbage token accepted")
 	}
 	// A token signed with another key must not verify.
 	tok, _ := IssueAccess(1, 1, "sender")
 	t.Setenv("TRACPARC_JWT_SECRET", "other-secret")
-	if _, _, _, err := ParseAccess(tok); err == nil {
+	if _, _, _, _, err := ParseAccess(tok); err == nil {
 		t.Fatal("wrong-key token accepted")
 	}
 }

@@ -38,6 +38,31 @@ go build ./...                        # should be silent
 Database: `tracparc` on `localhost:5432` (PostgreSQL 18). Migrations run as `tracparc_owner`;
 the API connects as `tracparc_app`.
 
+## Demo sign-in
+
+The seeded demo accounts share **one** password, so a demo never depends on reading a
+one-time code out of a server log while presenting:
+
+| Phone | Name | Role |
+|---|---|---|
+| `+254700000001` | Amina Otieno | parcel_ops_manager |
+| `+254700000002` | Joseph Kimani | vehicle_crew |
+| `+254700000004` | Grace Wanjiru | sender |
+| `+254700000005` | Faith Achieng | depot_handler |
+| `+254700000006` | Moses Njoroge | tech_admin |
+
+Password: `tracparc2026` (a demo credential — never load it into a real database).
+Apply it to whichever database you run the API against:
+
+```fish
+make demo-password                                  # the dev database
+make demo-password OWNER_URL='postgres://tracparc_owner@localhost:5432/tracparc_demo?sslmode=disable'
+```
+
+`make db-test-reset` applies it to `tracparc_test` as part of the seed. The one-time
+code remains for first sign-in, password reset and the 30-day re-verification
+("Sign in with a code instead" on the login screen).
+
 ## API testing
 
 Bruno is the API testing tool — the collection lives at `bruno/` in this repo (open the folder

@@ -23,7 +23,7 @@ export const api: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-const AUTH_PATHS = ['/v1/auth/otp', '/v1/auth/otp/verify', '/v1/auth/refresh'];
+const AUTH_PATHS = ['/v1/auth/otp', '/v1/auth/otp/verify', '/v1/auth/refresh', '/v1/auth/login'];
 
 api.interceptors.request.use((config) => {
   const url = config.url ?? '';
@@ -107,6 +107,21 @@ export async function bootstrapSession(): Promise<boolean> {
     return true;
   }
   return refreshOnce();
+}
+
+// Map an axios error to {message, code} from the server's error body. The
+// auth endpoints carry a machine-readable `code` (step_up_required,
+// reverification_required, password_not_set, account_locked, wrong_password)
+// that drives client routing — apiErrorMessage keeps the plain message.
+export function apiErrorCode(error: unknown): { message: string; code?: string } {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { error?: string; code?: string } | undefined;
+    if (data?.error) return { message: data.error, code: data.code };
+    if (error.response) return { message: `Request failed (${error.response.status})` };
+    if (error.code === 'ECONNABORTED') return { message: 'Request timed out' };
+    return { message: 'Network unavailable — changes are saved on this device' };
+  }
+  return { message: error instanceof Error ? error.message : 'Something went wrong' };
 }
 
 // Map any axios error to the server's {"error": "..."} message verbatim.

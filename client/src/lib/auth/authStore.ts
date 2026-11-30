@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { decodeAccessClaims, type AccessClaims } from './decodeToken';
 import { tokenStore } from './tokenStore';
+import { queryClient } from '../queryClient';
 
 export interface Identity {
   userId: string;
@@ -41,6 +42,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   clear: async () => {
+    // The query cache belongs to the session that filled it. Draining it here
+    // is what stops the next account signing in on this device from seeing the
+    // rows this one loaded (name, parcels, tickets) until they refetch.
+    queryClient.clear();
     await tokenStore.clearAll();
     set({ identity: null, claims: null, status: 'idle' });
   },

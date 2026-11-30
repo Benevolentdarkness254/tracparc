@@ -2,7 +2,7 @@
 // Read-heavy screen cloned from exemplar A (parcels/[code].tsx). Unlike public
 // tracking, this projection INCLUDES actor identity (actor_name/actor_role) —
 // that is the whole point of a loss report: verifiable custody evidence.
-import React from 'react';
+import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { View, Text, StyleSheet } from 'react-native';
 import {
@@ -12,16 +12,58 @@ import {
   LoadingState,
   Card,
   DataRow,
+  FormField,
+  PrimaryButton,
+  SecondaryButton,
 } from '../../../src/components';
 import { useTheme } from '../../../src/theme/ThemeProvider';
 import { spacing, type } from '../../../src/theme/tokens';
 import { useLossReport } from '../../../src/features/loss/useLossReport';
+import { requestOtp, verifyStepUp, getMyCredentials } from '../../../src/lib/api/auth';
+import { apiErrorCode } from '../../../src/lib/api/client';
 
 export default function LossReportScreen() {
   const { code = '' } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
   const { colors } = useTheme();
-  const { data, isLoading, isError, refetch } = useLossReport(code);
+  const { data, isLoading, isError, error, refetch } = useLossReport(code);
+  const [otpCode, setOtpCode] = useState('');
+  const [sending, setSending] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+
+  const stepUpRequired = apiErrorCode(error)?.code === 'step_up_required';
+
+  async function onSendCode() {
+    setSending(true);
+    setStepUpError(null);
+    try {
+      const creds = await getMyCredentials();
+      await requestOtp(creds.phone);
+      setCodeSent(true);
+    } catch (err) {
+      setStepUpError(apiErrorCode(err).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function onVerify() {
+    setVerifying(true);
+    setStepUpError(null);
+    try {
+      const creds = await getMyCredentials();
+      await verifyStepUp(creds.phone, otpCode);
+      setCodeSent(false);
+      setOtpCode('');
+      await refetch();
+    } catch (err) {
+      setStepUpError(apiErrorCode(err).message);
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   // Map the report's captured_at onto the Timeline's `at` field and carry actor
   // identity through so the Timeline renders "name · role" per custody event.
@@ -41,6 +83,48 @@ export default function LossReportScreen() {
     >
       {isLoading ? (
         <LoadingState label="Loading loss report…" testID="loss-loading" />
+      ) : stepUpRequired ? (
+        <View style={styles.stepUp}>
+          <Text style={[type.headlineSm, { color: colors.onSurface }]}>Verification required</Text>
+          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>
+            Loss reports are sensitive. We&apos;ll send a one-time code to your phone to confirm it&apos;s you.
+          </Text>
+          {!codeSent ? (
+            <PrimaryButton
+              title="Send code"
+              onPress={onSendCode}
+              loading={sending}
+              disabled={sending}
+              fullWidth
+              testID="loss-stepup-send"
+            />
+          ) : (
+            <>
+              <FormField
+                label="6-digit code"
+                placeholder="123456"
+                value={otpCode}
+                onChangeText={(v) => setOtpCode(v.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad"
+                required
+                error={stepUpError ?? undefined}
+                testID="loss-stepup-code"
+              />
+              <PrimaryButton
+                title="Verify and view report"
+                onPress={onVerify}
+                loading={verifying}
+                disabled={verifying || otpCode.length !== 6}
+                fullWidth
+                testID="loss-stepup-verify"
+              />
+            </>
+          )}
+          {stepUpError && !codeSent ? (
+            <Text style={[type.bodySm, { color: colors.error }]}>{stepUpError}</Text>
+          ) : null}
+          <SecondaryButton title="Go back" onPress={() => router.back()} testID="loss-stepup-back" />
+        </View>
       ) : isError || !data ? (
         // testID="loss" makes ErrorState derive the required `loss-retry` testID.
         <ErrorState
@@ -96,4 +180,5 @@ export default function LossReportScreen() {
 
 const styles = StyleSheet.create({
   content: { gap: spacing.md },
+  stepUp: { gap: spacing.md },
 });

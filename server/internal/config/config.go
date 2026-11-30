@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 )
 
 // Config holds the runtime settings the API server needs, read from the
@@ -40,6 +41,26 @@ type Config struct {
 	// when it is on. The normal production path sends the code via SMS and
 	// the plaintext never touches the log.
 	ExposeOTP bool
+	// ReauthMaxAgeDays caps how long a password-authenticated session stays
+	// trusted before the user must complete an OTP re-verification (D10).
+	// Defaults to 30 days; TRACPARC_REAUTH_MAX_AGE_DAYS overrides it.
+	ReauthMaxAgeDays int
+}
+
+// reauthMaxAgeDays reads TRACPARC_REAUTH_MAX_AGE_DAYS; any missing or
+// invalid value falls back to 30 days (D10) rather than failing startup —
+// an auth cadence knob must never lock operators out of the server.
+func reauthMaxAgeDays() int {
+	const fallback = 30
+	v := os.Getenv("TRACPARC_REAUTH_MAX_AGE_DAYS")
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }
 
 // Load reads configuration from TRACPARC_* environment variables and validates
@@ -59,6 +80,7 @@ func Load() (Config, error) {
 		RegistryCSVDir:    os.Getenv("TRACPARC_REGISTRY_CSV_DIR"),
 		DisableRateLimit:  os.Getenv("TRACPARC_RATE_LIMIT_DISABLE") == "true",
 		ExposeOTP:         os.Getenv("TRACPARC_EXPOSE_OTP") == "true",
+		ReauthMaxAgeDays:  reauthMaxAgeDays(),
 	}
 	// The server has no purpose without the database, so fail fast rather
 	// than starting up and erroring on every request.

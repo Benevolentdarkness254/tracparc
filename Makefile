@@ -19,9 +19,25 @@ TEST_APP_URL ?= postgres://tracparc_app@localhost:5432/$(TEST_DB)?sslmode=disabl
 MIGRATE   ?= $(HOME)/go/bin/migrate
 MIGRATIONS ?= server/migrations
 SEED      ?= tests/fixtures/seed.sql
+# The shared demo credential (phone + DEMO_PASSWORD). A demo should not
+# depend on reading a one-time code out of a server log while presenting.
+DEMO_PASSWORD   ?= tracparc2026
+DEMO_CREDENTIALS ?= tests/fixtures/demo_password.sql
+# The demo stack. The API listens on DEMO_API_PORT against DEMO_DB; the web
+# client is served on DEMO_WEB_PORT and points at the API.
+DEMO_DB       ?= tracparc_demo
+DEMO_API_PORT ?= 8081
+DEMO_WEB_PORT ?= 8082
+DEMO_LOG_DIR  ?= $(HOME)/.local/share/opencode/shell
+# The address the demo is reachable at. It is read at start time on purpose:
+# the web bundle bakes the API base URL in, so a hard-coded address goes stale
+# the moment the machine joins another network — and the app then reads as
+# "the server is down" while the API is perfectly alive.
+LAN_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split($$4,a,"/"); print a[1]}')
 
 .PHONY: build test-unit test-integration test-system test-e2e test-all \
-        db-test-reset db-test-migrate start-test-server stop-test-server
+        db-test-reset db-test-migrate demo-password demo-up demo-down \
+        start-test-server stop-test-server
 
 build:
 	cd server && go build ./...
@@ -38,9 +54,60 @@ db-test-reset:
 	psql "$(OWNER_URL)" -c "CREATE DATABASE $(TEST_DB) OWNER tracparc_owner;" >/dev/null
 	$(MIGRATE) -path $(MIGRATIONS) -database "$(TEST_OWNER_URL)" up
 	psql "$(TEST_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(SEED)
+	psql "$(TEST_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
 
 db-test-migrate:
 	$(MIGRATE) -path $(MIGRATIONS) -database "$(TEST_OWNER_URL)" up
+
+# Give the demo accounts the shared password (phone + tracparc2026) on any
+# database. Applies to $(OWNER_URL) — the dev database — by default:
+#   make demo-password OWNER_URL=postgres://tracparc_owner@localhost:5432/tracparc
+# Re-running also refreshes the re-verification window, so a demo never
+# falls back to the one-time-code flow because the seed is old.
+demo-password:
+	@echo "Setting the shared demo password ($(DEMO_PASSWORD)) on the demo accounts..."
+	psql "$(OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
+
+# Start the demo: the API against the demo database, and the web client
+# pointed at this machine's CURRENT LAN address.
+#
+# Both are detached so the target returns and the stack survives the shell
+# that started it — a demo server killed with the terminal is a demo server
+# that dies mid-presentation.
+demo-up:
+	@mkdir -p $(DEMO_LOG_DIR)
+	@echo "Starting the API on :$(DEMO_API_PORT) (database $(DEMO_DB))..."
+	cd server && setsid nohup env \
+		TRACPARC_DATABASE_URL="postgres://tracparc_app:tracparc_app_dev@localhost:5432/$(DEMO_DB)?sslmode=disable" \
+		TRACPARC_HTTP_ADDR=":$(DEMO_API_PORT)" \
+		TRACPARC_DEV_AUTH=false \
+		TRACPARC_EXPOSE_OTP=true \
+		TRACPARC_RATE_LIMIT_DISABLE=true \
+		TRACPARC_JWT_SECRET="dev-checkpoint-secret" \
+		TRACPARC_REGISTRY_CSV_DIR="../demo/pilot-registry/csv" \
+		go run ./cmd/tracparc > $(DEMO_LOG_DIR)/demo-api.log 2>&1 < /dev/null & disown
+	@sleep 10
+	@echo "Starting the web client on :$(DEMO_WEB_PORT) (API at $(LAN_IP))..."
+	cd client && setsid nohup env \
+		EXPO_PUBLIC_API_BASE_URL="http://$(LAN_IP):$(DEMO_API_PORT)" \
+		bunx expo start --web --port $(DEMO_WEB_PORT) > $(DEMO_LOG_DIR)/demo-web.log 2>&1 < /dev/null & disown
+	@sleep 25
+	@echo ""
+	@echo "API  : http://$(LAN_IP):$(DEMO_API_PORT)  (health: /healthz)"
+	@echo "Web  : http://$(LAN_IP):$(DEMO_WEB_PORT)"
+	@echo "Admin: +254700000006 / $(DEMO_PASSWORD)   (tech_admin)"
+	@echo "Logs : $(DEMO_LOG_DIR)/demo-api.log · demo-web.log"
+
+# Stop the demo by killing whoever holds the ports. Killing the exact
+# listener (not a pattern over the process table) matters: a broad match
+# also matches the shell running this target.
+demo-down:
+	@for port in $(DEMO_API_PORT) $(DEMO_WEB_PORT); do \
+		pids=$$(ss -ltnp 2>/dev/null | grep ":$$port " | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); \
+		for pid in $$pids; do echo "stopping pid $$pid on :$$port"; kill $$pid 2>/dev/null || true; done; \
+	done
+	@sleep 2
+	@echo "demo stopped"
 
 test-integration: db-test-reset
 	cd server && TRACPARC_TEST_DATABASE_URL="$(TEST_APP_URL)" go test -tags=integration ./cmd/tracparc/... -v

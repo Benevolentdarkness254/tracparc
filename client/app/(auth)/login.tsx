@@ -1,19 +1,19 @@
-// Sign-in step 1: collect the E.164 phone and request a one-time code. The code
-// itself is delivered by SMS (server-side Africa's Talking gateway); in dev mode
-// the server also logs it. No tokens are handled here.
+// Everyday sign-in (D10): E.164 phone + password. One-time codes remain for
+// first sign-in, password creation and the 30-day re-verification — reached via
+// "Sign in with a code instead", which routes to the OTP flow as before.
 //
 // Layout is device-responsive: a single branded column on phones, a split
 // hero/form panel on tablets and desktop. All testIDs are preserved.
 import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Host, Text as ExpoText } from '@expo/ui';
 import { useRouter } from 'expo-router';
 import { Screen, FormField, PrimaryButton, Snackbar, ThemeToggle, BrandLogo } from '../../src/components';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../src/theme/tokens';
 import { useResponsive } from '../../src/theme/responsive';
-import { requestOtp } from '../../src/lib/api/auth';
-import { apiErrorMessage } from '../../src/lib/api/client';
+import { login, requestOtp } from '../../src/lib/api/auth';
+import { apiErrorCode, apiErrorMessage } from '../../src/lib/api/client';
 import { normalizeKePhone } from '../../src/lib/phone';
 
 export default function Login() {
@@ -21,14 +21,54 @@ export default function Login() {
   const { colors, isDark } = useTheme();
   const { isMobile, outerMargin, contentMaxWidth } = useResponsive();
   const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Accept both international (+254...) and local (07...) input. The server
+  // stores phones in E.164, so normalise before sending or both login paths
+  // fail with a confusing message.
+  function normalizedPhone(): string | null {
+    return normalizeKePhone(phone);
+  }
+
   async function onSubmit() {
-    // Accept both international (+254...) and local (07...) input. The server
-    // stores phones in E.164, so normalise before sending or login will fail
-    // with "phone not provisioned".
-    const value = normalizeKePhone(phone);
+    const value = normalizedPhone();
+    if (!value) {
+      setError('Enter a valid Kenyan phone number (+2547... or 07...)');
+      return;
+    }
+    if (password.length === 0) {
+      setError('Enter your password');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await login(value, password);
+      // The root auth gate redirects on authenticated status.
+    } catch (err) {
+      const { message, code } = apiErrorCode(err);
+      if (code === 'password_not_set') {
+        setError('No password yet — tap "Sign in with a code instead" to create one.');
+      } else if (code === 'reverification_required') {
+        // 30-day window lapsed: prove possession with a code, then the app
+        // routes back here / refreshes the window.
+        await requestOtp(value);
+        router.push({ pathname: '/verify-otp', params: { phone: value } });
+        return;
+      } else if (code === 'account_locked') {
+        setError('Too many failed attempts — try again in 15 minutes, or sign in with a code.');
+      } else {
+        setError(message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onOtpInstead() {
+    const value = normalizedPhone();
     if (!value) {
       setError('Enter a valid Kenyan phone number (+2547... or 07...)');
       return;
@@ -145,14 +185,35 @@ export default function Login() {
         error={error ?? undefined}
         testID="login-phone"
       />
+      <FormField
+        label="Password"
+        placeholder="Your password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        secureToggle
+        required
+        testID="login-password"
+      />
       <PrimaryButton
-        title="Send code"
+        title="Sign in"
         onPress={onSubmit}
         loading={busy}
-        disabled={busy || phone.trim().length === 0}
+        disabled={busy || phone.trim().length === 0 || password.length === 0}
         fullWidth
         testID="login-submit"
       />
+      <Pressable
+        onPress={onOtpInstead}
+        disabled={busy}
+        testID="login-otp-instead"
+        accessibilityRole="button"
+        style={styles.otpLink}
+      >
+        <Text style={[type.labelMd, { color: colors.primary, fontWeight: '600' }]}>
+          Sign in with a code instead
+        </Text>
+      </Pressable>
       <View style={styles.themeRow}>
         <ThemeToggle />
       </View>
@@ -197,6 +258,7 @@ const styles = StyleSheet.create({
   feature: { borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   form: {},
   themeRow: { marginTop: spacing.xl, alignItems: 'center' },
+  otpLink: { alignSelf: 'center', paddingVertical: spacing.sm },
   split: { flexDirection: 'row', alignItems: 'flex-start' },
   splitHero: { flex: 1 },
   splitForm: { flex: 1 },

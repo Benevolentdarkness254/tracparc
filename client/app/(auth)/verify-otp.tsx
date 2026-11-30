@@ -2,16 +2,16 @@
 // screen. The code is reduced to digits and capped at 6 as the user types, so
 // a pasted "+254…" or a stray space can never reach the API.
 //
-// verifyOtp() stores the token pair and hydrates the identity store; the root
-// layout gate then redirects on status === 'authenticated'. This screen only
-// collects the code and surfaces failures.
+// verifyOtp() stores the token pair and hydrates the identity store. First-time
+// users (no password yet) are routed to /set-password; everyone else is handled
+// by the root layout gate, which redirects on status === 'authenticated'.
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Screen, FormField, PrimaryButton, Snackbar } from '../../src/components';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { spacing, type } from '../../src/theme/tokens';
-import { verifyOtp, requestOtp } from '../../src/lib/api/auth';
+import { verifyOtp, requestOtp, getMyCredentials } from '../../src/lib/api/auth';
 import { apiErrorMessage } from '../../src/lib/api/client';
 
 const CODE_LENGTH = 6;
@@ -41,6 +41,18 @@ export default function VerifyOtp() {
     setError(null);
     try {
       await verifyOtp(phone, code);
+      // First sign-in lands here before any password exists; route the user
+      // straight into creating one. Failure to read credentials must not block
+      // sign-in — the root gate still redirects.
+      try {
+        const creds = await getMyCredentials();
+        if (!creds.password_set) {
+          router.replace('/set-password');
+          return;
+        }
+      } catch {
+        // fall through: gate redirect handles routing
+      }
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {

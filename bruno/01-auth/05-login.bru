@@ -1,0 +1,43 @@
+meta {
+  name: Login with password (D10 everyday sign-in)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  { "phone": "{{phone}}", "password": "{{password}}" }
+}
+
+tests {
+  test("200 and rotates the session pair", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b).to.have.property("access_token");
+    expect(b).to.have.property("refresh_token");
+    bru.setEnvVar("access_token", b.access_token);
+    bru.setEnvVar("refresh_token", b.refresh_token);
+  });
+}
+
+docs {
+  D10 (ANCHOR §17): everyday sign-in is phone + password. The one-time code
+  is only for first sign-in, password reset, 30-day re-verification and
+  step-up of the loss report.
+
+  Prerequisites: the account needs a password. In a fresh test DB no user
+  has one — set one first via 06-set-password after an OTP sign-in, or the
+  login answers 401 {"code":"password_not_set"}.
+
+  Set `password` in the environment before running (it is deliberately not
+  committed). Wrong password answers 401 {"error":"invalid credentials"};
+  10 consecutive failures lock the account for 15 minutes
+  (403 {"code":"account_locked"}); an account whose last OTP verification is
+  older than TRACPARC_REAUTH_MAX_AGE_DAYS (default 30) answers
+  403 {"code":"reverification_required"} — sign in with a code instead.
+}

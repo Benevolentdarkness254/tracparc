@@ -1,6 +1,10 @@
-// My complaints — customer list of tickets they raised. Contract: GET /v1/my/complaints
-// (api.md §5). Read-only apart from raising a new ticket; ops queue is a separate
-// screen. Each row opens the ticket detail where the workflow actions live.
+// Complaints — one tab, three audiences (ANCHOR §13 vi, §17 D7).
+//
+// Customers see the tickets they raised (GET /v1/my/complaints) and can raise a
+// new one. The parcel ops manager and the depot handler get the staff queue:
+// the manager overviews every ticket and delegates it, the handler works the
+// tickets assigned to them. The role is read from the signed-in identity; the
+// server scopes every read and write by the same role.
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -15,6 +19,8 @@ import {
 import { useTheme } from '../../../src/theme/ThemeProvider';
 import { radius, spacing, type, type ParcelStatus } from '../../../src/theme/tokens';
 import { useMyComplaints } from '../../../src/features/complaints/useComplaints';
+import { useAuthStore } from '../../../src/lib/auth/authStore';
+import ComplaintQueueScreen from './queue';
 import type { Complaint } from '../../../src/lib/api/endpoints';
 
 // Complaint workflow states reuse the parcel status palette so light/dark keep
@@ -31,6 +37,12 @@ function shortDate(iso: string): string {
 }
 
 export default function Complaints() {
+  const role = useAuthStore((s) => s.identity?.role);
+  const isStaff = role === 'parcel_ops_manager' || role === 'depot_handler';
+  return isStaff ? <ComplaintQueueScreen /> : <MyComplaints />;
+}
+
+function MyComplaints() {
   const { colors } = useTheme();
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useMyComplaints();

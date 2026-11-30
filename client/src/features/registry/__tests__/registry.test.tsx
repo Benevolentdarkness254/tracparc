@@ -77,10 +77,11 @@ const stateRow = (domain: string, stale: boolean): ConfigStateRow => ({
   stale,
 });
 
+// The server sends the whole conflicting row, not a label (configsource.Conflict).
 const conflict = {
   key: 'Nairobi-Mombasa',
-  existing: 'Old route',
-  incoming: 'New route',
+  existing: { name: 'Old route', external_id: 'RTE-001' },
+  incoming: { name: 'New route', external_id: 'RTE-009' },
   reason: 'name mismatch',
 };
 
@@ -163,7 +164,10 @@ it('renders conflict queue entries and rows', async () => {
   await waitFor(() => expect(view.getByTestId('conflicts-entry-routes')).toBeTruthy());
   expect(view.getByTestId('conflict-row-0')).toBeTruthy();
   expect(view.getByText('name mismatch')).toBeTruthy();
-  expect(view.getByText('Existing: Old route')).toBeTruthy();
+  // The row is an object of the source fields; the reviewer sees the
+  // identifying ones joined, not "[object Object]".
+  expect(view.getByText(/Existing: Old route/)).toBeTruthy();
+  expect(view.getByText(/Incoming: New route/)).toBeTruthy();
 });
 
 it('shows the conflicts empty state when the queue is clear', async () => {

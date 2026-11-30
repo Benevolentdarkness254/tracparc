@@ -10,6 +10,8 @@ export { Card, DataRow, DataTable, type Column } from './Card';
 export { EmptyState, ErrorState, LoadingState } from './States';
 export { OfflineBanner, ProgressBar, Snackbar } from './Feedback';
 export { SelectField, type SelectOption, type SelectFieldProps } from './SelectField';
+export { ParcelMap, type ParcelMapProps } from './ParcelMap';
+export { Avatar, type AvatarProps } from './Avatar';
 export { ThemeToggle } from './ThemeToggle';
 export { BrandLogo, type BrandLogoProps } from './BrandLogo';
 export {

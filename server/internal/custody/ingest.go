@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -58,9 +59,15 @@ var eventRoles = map[string][]string{
 	PriceConfirmed:   {"depot_handler", "parcel_ops_manager"},
 	PaymentConfirmed: {"depot_handler", "parcel_ops_manager"},
 	IDIssued:         {"depot_handler", "parcel_ops_manager"},
-	Dispatched:       {"depot_handler", "vehicle_crew"},
-	InTransit:        {"vehicle_crew"},
-	Arrived:          {"depot_handler", "vehicle_crew"},
+	// The dispatch is the depot counter's hand-over: the parcel leaves the
+	// depot on a named vehicle, and the depot names it (ANCHOR §8 — the
+	// depot handler checks ownership at pickup). A crew member never
+	// originates it, so the parcel can only be put on a truck by the people
+	// who checked it in — and the vehicle scope below can trust that the
+	// dispatch named a real vehicle.
+	Dispatched: {"depot_handler"},
+	InTransit:  {"vehicle_crew"},
+	Arrived:    {"depot_handler", "vehicle_crew"},
 	// parcel_ops_manager is admitted here ONLY for the §6.12 lost-code
 	// override: step 3.5 still demands a valid release_code, or an
 	// override_reason from a manager. A normal release is the depot
@@ -118,9 +125,9 @@ func Ingest(ctx context.Context, p *db.Pool, saccoID, actorID int64, actorRole s
 // transaction. Order matters and is deliberate:
 //
 //	unknown type? -> role allowed? -> already recorded? -> parcel visible
-//	to this tenant? -> state machine allows it? -> payload/release-code
-//	valid (and code consumed)? -> append (guarded) -> money/release side
-//	effects -> notify -> re-derive status
+//	to this tenant? -> crew vehicle scope ok? -> state machine allows it?
+//	-> payload/release-code valid (and code consumed)? -> append (guarded)
+//	-> money/release side effects -> notify -> re-derive status
 //
 // An event the pipeline rejects is NOT written at all. A refused handover
 // must leave no trace that could later be mistaken for a success.
@@ -172,6 +179,33 @@ func IngestTx(ctx context.Context, tx db.Tx, saccoID, actorID int64, actorRole s
 		return res, err // a real failure is never "parcel not found"
 	}
 
+	// 2.5 — vehicle scope for crews. The role matrix above answered "may this
+	// role record this event"; the scope answers "may this crew member record
+	// it on THIS parcel". A crew member drives a vehicle: they may record
+	// events only on parcels that are on a vehicle — the ones depot staff
+	// handed over to THEIR truck. A parcel still standing at the depot, or
+	// riding another truck, is not theirs to move.
+	if actorRole == "vehicle_crew" {
+		// No truck means no load. Say so plainly: the crew member cannot
+		// fix this themselves — the depot has to put them on a vehicle.
+		ownVehicle, err := CrewVehicle(ctx, tx, actorID)
+		if err != nil {
+			return res, err
+		}
+		if ownVehicle == nil {
+			res.Error = "this crew member has no vehicle assigned — ask the depot to assign one"
+			return res, nil
+		}
+		allowed, err := MayCrewTouch(ctx, tx, actorID, ev.ParcelID)
+		if err != nil {
+			return res, err
+		}
+		if !allowed {
+			res.Error = "vehicle_crew may only record custody events for parcels in their vehicle"
+			return res, nil
+		}
+	}
+
 	// 3. The state machine decides.
 	if !Allowed(from, ev.EventType) {
 		res.Error = (&IllegalTransition{ParcelCode: code, From: from, To: ev.EventType}).Error()
@@ -193,6 +227,69 @@ func IngestTx(ctx context.Context, tx db.Tx, saccoID, actorID int64, actorRole s
 			(q.SizeClass != "small" && q.SizeClass != "medium" && q.SizeClass != "large") ||
 			q.Charge < 0 {
 			res.Error = `price_confirmed needs payload {"size_class","charge"}`
+			return res, nil
+		}
+	case Dispatched:
+		// The dispatch names the truck the parcel goes onto and the depot it
+		// leaves from. Both must be real: a ghost vehicle would put the
+		// parcel on a truck nobody drives (custody.CrewVehicle compares the
+		// ids), and the parcel would then sit in "with_vehicle" that no crew
+		// member may touch — stuck, with a handover that never happened.
+		var q struct {
+			VehicleID *int64 `json:"vehicle_id"`
+			Depot     string `json:"depot"`
+		}
+		if err := json.Unmarshal([]byte(ev.Payload), &q); err != nil {
+			res.Error = `dispatched needs payload {"vehicle_id","depot"}`
+			return res, nil
+		}
+		if q.VehicleID == nil || *q.VehicleID <= 0 {
+			res.Error = "dispatched needs a vehicle_id"
+			return res, nil
+		}
+		knownVehicle, err := vehicleExists(ctx, tx, saccoID, *q.VehicleID)
+		if err != nil {
+			return res, err
+		}
+		if !knownVehicle {
+			res.Error = fmt.Sprintf("dispatched needs an active vehicle of this SACCO (vehicle_id %d is not one)", *q.VehicleID)
+			return res, nil
+		}
+		depot := strings.TrimSpace(q.Depot)
+		if depot == "" {
+			res.Error = "dispatched needs an origin depot"
+			return res, nil
+		}
+		knownDepot, err := depotExists(ctx, tx, saccoID, depot)
+		if err != nil {
+			return res, err
+		}
+		if !knownDepot {
+			res.Error = fmt.Sprintf("dispatched needs a known origin depot (%q is not in the depot registry)", depot)
+			return res, nil
+		}
+	case Arrived:
+		// The destination depot is a real place on the network: the crew
+		// hands the parcel in there and the depot staff pick it up from
+		// there.
+		var q struct {
+			Depot string `json:"depot"`
+		}
+		if err := json.Unmarshal([]byte(ev.Payload), &q); err != nil {
+			res.Error = `arrived needs payload {"depot"}`
+			return res, nil
+		}
+		depot := strings.TrimSpace(q.Depot)
+		if depot == "" {
+			res.Error = "arrived needs a destination depot"
+			return res, nil
+		}
+		knownDepot, err := depotExists(ctx, tx, saccoID, depot)
+		if err != nil {
+			return res, err
+		}
+		if !knownDepot {
+			res.Error = fmt.Sprintf("arrived needs a known destination depot (%q is not in the depot registry)", depot)
 			return res, nil
 		}
 	case Released:

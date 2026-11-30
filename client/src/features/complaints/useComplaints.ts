@@ -23,10 +23,32 @@ export function useComplaintQueue(status?: string) {
 
 // Single ticket detail. Read through the "my" endpoint so a customer cannot
 // pull someone else's ticket; ops screens may use the queue result instead.
-export function useComplaint(id: number) {
+export function useComplaint(id: number, enabled = true) {
   return useQuery({
     queryKey: ['complaint', id],
     queryFn: () => endpoints.getMyComplaint(id),
-    enabled: Boolean(id),
+    enabled: enabled && Boolean(id),
+  });
+}
+
+// Staff-side single ticket read. The customer endpoint only serves the
+// raiser, so ops managers and depot handlers read through the ops endpoint —
+// which scopes visibility server-side (depot handlers see only their own
+// tickets).
+export function useStaffComplaint(id: number, enabled = true) {
+  return useQuery({
+    queryKey: ['staff-complaint', id],
+    queryFn: () => endpoints.getComplaint(id),
+    enabled: enabled && Boolean(id),
+  });
+}
+
+// Depot handlers a ticket can be delegated to. Ops-only on the server, so the
+// hook stays disabled for anyone else.
+export function useComplaintAssignees(enabled = true) {
+  return useQuery({
+    queryKey: ['complaint-assignees'],
+    queryFn: () => endpoints.getComplaintAssignees(),
+    enabled,
   });
 }

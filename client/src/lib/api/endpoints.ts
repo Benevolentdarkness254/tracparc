@@ -21,9 +21,87 @@ export interface MyParcel {
   id: number;
   code: string;
   my_role: 'sender' | 'recipient' | 'staff';
+  // The other party of the parcel: the recipient for a parcel the customer
+  // sent, the sender for one sent to them. A customer is often both sides of
+  // the courier, so the name is what tells the two groups apart. The phone
+  // is deliberately not echoed back.
+  other_name?: string;
+  origin?: string;
+  destination?: string;
   status: string;
   last_event: string;
   created_at: string;
+}
+// The signed-in user's own account details. The session token carries only the
+// id, the SACCO and the role (the phone is deliberately not a token claim),
+// so the name and phone are read from the server for the account screen and
+// the avatar.
+export interface MyProfile {
+  user_id: number;
+  name: string;
+  phone: string;
+  role: string;
+  sacco_id: number;
+}
+
+// A technical issue report ("the app is broken", "sync is stuck", "the data is
+// wrong"). It is NOT a custody record: it never enters the parcel event log,
+// it is append-only, and the technical administrators read it.
+export interface IssueReportInput {
+  category: 'bug' | 'network' | 'data' | 'other';
+  subject: string;
+  details: string;
+  app_version?: string;
+  device?: string;
+}
+
+export interface IssueReportReceipt {
+  id: number;
+  created_at: string;
+}
+
+// One issue report as the technical team reads it. The queue is read-only:
+// there is no update and no delete, because a report is an append-only log of
+// what a user said was wrong.
+export interface IssueReportRow {
+  id: number;
+  category: 'bug' | 'network' | 'data' | 'other';
+  subject: string;
+  details: string;
+  app_version?: string | null;
+  device?: string | null;
+  created_at: string;
+  user_id: number;
+  reporter_name?: string | null;
+}
+
+// A parcel in a staff-scoped list: the depot counter queue or the crew's
+// on-board load (server decides which one the caller may see).
+export interface StaffParcel {
+  id: number;
+  code: string;
+  status: string;
+  last_event: string;
+  last_event_at?: string | null;
+  created_at: string;
+  vehicle_id?: number | null;
+}
+// A crew member of the tenant and the vehicle they drive. The assignment is
+// retired (not deleted) when the crew member moves to another vehicle.
+export interface CrewAssignment {
+  user_id: number;
+  name: string;
+  phone: string;
+  vehicle_id: number | null;
+  plate: string | null;
+  assigned_at: string | null;
+}
+// What is physically on a vehicle right now, derived from the custody log.
+export interface VehicleManifestParcel {
+  id: number;
+  code: string;
+  last_handoff_depot?: string | null;
+  last_handoff_at?: string | null;
 }
 export interface PublicTrack {
   code: string;
@@ -77,11 +155,17 @@ export interface Complaint {
   response?: string | null;
   resolution?: string | null;
   raised_by_name?: string;
+  raised_by_phone?: string;
   assigned_to?: number | null;
   assigned_to_name?: string | null;
   created_at: string;
   updated_at: string;
   closed_at?: string | null;
+}
+// A depot handler a complaint can be delegated to (ops picker).
+export interface ComplaintAssignee {
+  id: number;
+  name: string;
 }
 export interface LoyaltyEntry {
   delta: number;
@@ -168,8 +252,10 @@ export interface ConfigStateRow {
 }
 export interface ImportConflict {
   key: string;
-  existing: string;
-  incoming: string;
+  // The server sends the two colliding rows as objects (the whole row, so the
+  // reviewer can see exactly what differs) — not as strings.
+  existing: Record<string, string>;
+  incoming: Record<string, string>;
   reason: string;
 }
 export interface ConflictQueueEntry {
@@ -204,6 +290,37 @@ export const endpoints = {
   getParcel: (code: string) => api.get<ParcelDetail>(`/v1/parcels/${code}`).then((r) => r.data),
   getMyParcels: () => api.get<{ parcels: MyParcel[] }>('/v1/my/parcels').then((r) => r.data.parcels),
   getMyParcel: (code: string) => api.get<PublicTrack>(`/v1/my/parcels/${code}`).then((r) => r.data),
+  // The caller's own account details — the avatar and the account screen.
+  getMyProfile: () => api.get<MyProfile>('/v1/my/profile').then((r) => r.data),
+  // Technical issue reporting: any signed-in user can raise one, the
+  // technical administrators read them.
+  postIssueReport: (input: IssueReportInput) =>
+    api.post<IssueReportReceipt>('/v1/issue-reports', input).then((r) => r.data),
+  // The technical queue: every issue report the tenant's users filed, newest
+  // first. Only a tech admin and the parcel ops manager may read it — the
+  // server answers 403 for everyone else, so the client must not ask.
+  getIssueReports: () =>
+    api.get<{ reports: IssueReportRow[] }>('/v1/admin/issue-reports').then((r) => r.data.reports),
+  // Staff-scoped lists (ANCHOR §8). The crew sees what is on their vehicle,
+  // the depot sees what is waiting at the counter — neither sees the whole
+  // SACCO, which is what GET /v1/my/parcels widens to for the counter staff.
+  getVehicleParcels: () =>
+    api.get<{ vehicle_id: number | null; parcels: StaffParcel[] }>('/v1/vehicle/parcels').then((r) => r.data),
+  getDepotParcels: () => api.get<{ parcels: StaffParcel[] }>('/v1/depot/parcels').then((r) => r.data.parcels),
+  // Depot roster ↔ vehicle assignments. The server scopes the roster to the
+  // tenant's vehicle_crew members and refuses a vehicle that is unknown or
+  // retired. Unassigning retires the active assignment; it never deletes it.
+  getCrewAssignments: () =>
+    api.get<{ assignments: CrewAssignment[] }>('/v1/crew-assignments').then((r) => r.data.assignments),
+  assignCrewToVehicle: (userId: number, vehicleId: number | null) =>
+    api
+      .post<{ assignment: CrewAssignment }>('/v1/crew-assignments', { user_id: userId, vehicle_id: vehicleId })
+      .then((r) => r.data.assignment),
+  // The parcels currently on a vehicle, derived from the custody log.
+  getVehicleManifest: (vehicleId: number) =>
+    api
+      .get<{ vehicle_id: number; parcels: VehicleManifestParcel[] }>(`/v1/vehicles/${vehicleId}/manifest`)
+      .then((r) => r.data),
   getRates: () => api.get<{ rates: Rate[] }>('/v1/rates').then((r) => r.data.rates),
   // public (no auth)
   track: (code: string) => api.get<PublicTrack>(`/v1/track/${code}`).then((r) => r.data),
@@ -220,6 +337,11 @@ export const endpoints = {
   getMyComplaints: () => api.get<{ complaints: Complaint[] }>('/v1/my/complaints').then((r) => r.data.complaints),
   getMyComplaint: (id: number) => api.get<{ complaint: Complaint }>(`/v1/my/complaints/${id}`).then((r) => r.data.complaint),
   getComplaints: (status?: string) => api.get<{ complaints: Complaint[] }>('/v1/complaints', { params: status ? { status } : {} }).then((r) => r.data.complaints),
+  // Staff-side read of one ticket. The "my" endpoint only serves the raiser,
+  // so ops/depot read through the ops endpoint (server scopes it by role).
+  getComplaint: (id: number) => api.get<{ complaint: Complaint }>(`/v1/complaints/${id}`).then((r) => r.data.complaint),
+  // Depot handlers a ticket can be delegated to (ops only).
+  getComplaintAssignees: () => api.get<{ assignees: ComplaintAssignee[] }>('/v1/complaints/assignees').then((r) => r.data.assignees),
   patchComplaint: (id: number, input: { action: 'assign' | 'respond' | 'close'; assigned_to?: number; response?: string; resolution?: string }) =>
     api.patch<{ id: number; ticket: string; status: string }>(`/v1/complaints/${id}`, input).then((r) => r.data),
   // loss report

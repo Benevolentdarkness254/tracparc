@@ -36,25 +36,40 @@ export interface NavItem {
 
 const CUSTOMER: AppRole[] = ['sender', 'recipient'];
 const DEPOT: AppRole[] = ['depot_handler', 'vehicle_crew'];
+const DEPOT_HANDLER: AppRole[] = ['depot_handler'];
+const DEPOT_MANAGER: AppRole[] = ['depot_handler', 'parcel_ops_manager'];
 const OPS: AppRole[] = ['parcel_ops_manager'];
 const OBSERVER: AppRole[] = ['observer'];
+// The technical administrator reads the registry and the issue queue. It is
+// kept apart from OPS on purpose: an administrator is not an operations
+// manager and must not inherit the CRM, rates or analytics screens.
+const TECH_ADMIN: AppRole[] = ['tech_admin'];
 
 export const NAV_ITEMS: NavItem[] = [
   // Home is now reachable by every non-observer role: customers (sender/
-  // recipient), depot handlers/crew, and ops — previously it was OPS-only and
-  // interim roles had no dashboard landing tab.
-  { key: 'home', label: 'Home', icon: 'view-dashboard-outline', route: '/', roles: [...CUSTOMER, ...DEPOT, ...OPS] },
+  // recipient), depot handlers/crew, ops and the technical administrator —
+  // previously it was OPS-only and interim roles had no dashboard landing tab.
+  { key: 'home', label: 'Home', icon: 'view-dashboard-outline', route: '/', roles: [...CUSTOMER, ...DEPOT, ...OPS, ...TECH_ADMIN] },
   { key: 'parcels', label: 'Parcels', icon: 'package-variant-closed', route: '/parcels', roles: [...CUSTOMER, ...DEPOT] },
   { key: 'capture', label: 'Capture', icon: 'qrcode-scan', route: '/custody', roles: DEPOT },
+  // Crew roster ↔ vehicle assignments: the depot decides who drives what.
+  { key: 'crew', label: 'Crew', icon: 'account-group-outline', route: '/crew', roles: DEPOT_MANAGER },
   { key: 'notifications', label: 'Alerts', icon: 'bell-outline', route: '/notifications', roles: CUSTOMER },
   { key: 'loyalty', label: 'Loyalty', icon: 'star-outline', route: '/loyalty', roles: CUSTOMER },
-  { key: 'complaints', label: 'Complaints', icon: 'ticket-outline', route: '/complaints', roles: [...CUSTOMER, ...OPS] },
+  // Complaints is three different screens behind one tab: customers raise and
+  // track their own tickets, the ops manager runs the queue and delegates, and
+  // the depot handler resolves the tickets assigned to them (ANCHOR §13 vi).
+  { key: 'complaints', label: 'Complaints', icon: 'ticket-outline', route: '/complaints', roles: [...CUSTOMER, ...OPS, ...DEPOT_HANDLER] },
   // Outbox tab removed (19 Nov 2026): connectivity is a global banner
   // ("Offline — queue"), the queue is not a stand-alone screen anymore.
   { key: 'rates', label: 'Rates', icon: 'currency-usd', route: '/rates', roles: [...DEPOT, ...OPS] },
   { key: 'crm', label: 'CRM', icon: 'account-group-outline', route: '/crm', roles: OPS },
   { key: 'analytics', label: 'Analytics', icon: 'chart-bar', route: '/analytics', roles: [...OPS, ...OBSERVER] },
   { key: 'registry', label: 'Registry', icon: 'database-cog-outline', route: '/registry', roles: ['parcel_ops_manager', 'tech_admin'] },
+  // The technical queue sits next to the registry so the administrator's
+  // items stay together: the registry administers the reference data, this
+  // is the technical work the users reported.
+  { key: 'issues', label: 'Issues', icon: 'bug-outline', route: '/admin/issues', roles: ['tech_admin', 'parcel_ops_manager'] },
 ];
 
 export function itemsForRole(role: AppRole): NavItem[] {

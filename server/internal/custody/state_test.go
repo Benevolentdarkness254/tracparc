@@ -87,7 +87,11 @@ func TestRoleMay(t *testing.T) {
 		{"depot_handler", Registered, true},
 		{"depot_handler", PaymentConfirmed, true},
 		{"vehicle_crew", InTransit, true},
-		{"vehicle_crew", Dispatched, true},
+		// The hand-over belongs to the depot counter (D12): the depot names
+		// the truck the parcel goes onto, so the vehicle the crew member
+		// drives can be trusted to be a real one.
+		{"depot_handler", Dispatched, true},
+		{"vehicle_crew", Dispatched, false},
 		{"depot_handler", IDIssued, true},
 		{"tech_admin", Registered, false}, // maintenance never originates
 	}
