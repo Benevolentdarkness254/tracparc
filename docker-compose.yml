@@ -1,0 +1,150 @@
+# TracPrac — the containerised validation stack.
+#
+# One command brings up everything a reviewer needs to exercise the system:
+#
+#   docker compose up --build
+#
+#   API  http://localhost:8080   (health: /healthz)
+#   Web  http://localhost:8082
+#   DB   localhost:5432          (database tracparc, owner tracparc_owner)
+#
+# Sign in with the seeded demo accounts (phone + tracparc2026) — the table
+# is in the README.
+#
+# What this stack does NOT cover: the Android app. A Docker image is not an
+# Android runtime. The APK is built by EAS (client/eas.json) and run on a
+# device, an emulator, or a device farm; iOS needs macOS and is out of scope
+# (ANCHOR §7). This stack is the server those devices talk to — which is
+# what "cross-platform validation" means on the Android side: the same API
+# and the same database behind every platform.
+
+name: tracparc
+
+services:
+  # ---------------------------------------------------------------- database
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: tracparc
+      POSTGRES_USER: tracparc_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tracparc_owner}
+      # Read by docker/postgres/init/10-app-role.sh, which creates the
+      # non-owner app role BEFORE the migrations grant rights to it.
+      TRACPARC_APP_PASSWORD: ${TRACPARC_APP_PASSWORD:-tracparc_app}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracparc_owner -d tracparc"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  # ------------------------------------------------------------- migrations
+  # The server does not migrate itself — golang-migrate does, as the owner
+  # role. One-shot service: it runs to completion and exits.
+  migrate:
+    image: migrate/migrate:v4
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./server/migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://tracparc_owner:${POSTGRES_PASSWORD:-tracparc_owner}@db:5432/tracparc?sslmode=disable"
+      - up
+    restart: "no"
+
+  # ------------------------------------------------------------------- seed
+  # The deterministic fixture plus the shared demo password. These are TEST
+  # credentials for a local database — never load them into a pilot one.
+  seed:
+    image: postgres:18
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-tracparc_owner}
+    volumes:
+      - ./tests/fixtures:/fixtures:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        psql -h db -U tracparc_owner -d tracparc -v ON_ERROR_STOP=1 -f /fixtures/seed.sql
+        psql -h db -U tracparc_owner -d tracparc -v ON_ERROR_STOP=1 -f /fixtures/demo_password.sql
+    restart: "no"
+
+  # ------------------------------------------------- pilot registry fixture
+  # The fictional SACCO registry the read-only adapter pulls from. It is a
+  # DEMO FIXTURE, not a TracPrac service.
+  registry:
+    build:
+      context: ./demo/pilot-registry/api
+    command: ["-data", "/registry/partial.json", "-addr", ":8090"]
+    volumes:
+      - ./demo/pilot-registry/api/partial.json:/registry/partial.json:ro
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------- API
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      registry:
+        condition: service_started
+    environment:
+      # The request path connects as the NON-owner role: RLS scopes every
+      # query to the caller's SACCO (ANCHOR D3).
+      TRACPARC_DATABASE_URL: postgres://tracparc_app:${TRACPARC_APP_PASSWORD:-tracparc_app}@db:5432/tracparc?sslmode=disable
+      # The notification dispatcher needs the MAINTENANCE role: it must see
+      # every tenant's pending rows, which the RLS-scoped app role cannot.
+      TRACPARC_NOTIFY_DATABASE_URL: postgres://tracparc_owner:${POSTGRES_PASSWORD:-tracparc_owner}@db:5432/tracparc?sslmode=disable
+      TRACPARC_HTTP_ADDR: ":8080"
+      # Demo secret. Override it with TRACPARC_JWT_SECRET in .env for any
+      # shared deployment.
+      TRACPARC_JWT_SECRET: ${TRACPARC_JWT_SECRET:-compose-demo-secret}
+      # Real JWT identity (no dev headers), with the one-time code printed
+      # so a first sign-in works before an SMS gateway is configured. Demo
+      # only — never in production.
+      TRACPARC_EXPOSE_OTP: "true"
+      # The limiter is per-IP and the demo fires far more than five OTPs a
+      # minute from one address.
+      TRACPARC_RATE_LIMIT_DISABLE: "true"
+      TRACPARC_REGISTRY_API_URL: http://registry:8090
+      TRACPARC_REGISTRY_CSV_DIR: /registry/csv
+    volumes:
+      - ./demo/pilot-registry/csv:/registry/csv:ro
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------- web
+  # The Expo web export of the same client the phones run. The API address
+  # is baked in at build time (Expo inlines EXPO_PUBLIC_*), so a LAN
+  # address means rebuilding the web image:
+  #
+  #   docker compose build --build-arg EXPO_PUBLIC_API_BASE_URL=http://192.168.1.20:8080 web
+  web:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        EXPO_PUBLIC_API_BASE_URL: ${EXPO_PUBLIC_API_BASE_URL:-http://localhost:8080}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8082}:80"
+    restart: unless-stopped
+
+volumes:
+  db-data:

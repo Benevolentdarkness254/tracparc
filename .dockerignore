@@ -1,0 +1,20 @@
+# The API image is one Go binary — nothing in the build context except
+# server/ is needed to compile it. Keeping the rest out also keeps the
+# context small: the client carries node_modules and an Expo export, and
+# graphify-out carries a knowledge graph.
+
+client/
+demo/
+tests/
+bruno/
+graphify-out/
+.github/
+.idea/
+.opencode/
+
+*.md
+.env
+.env.example
+docker-compose.yml
+Dockerfile
+Makefile

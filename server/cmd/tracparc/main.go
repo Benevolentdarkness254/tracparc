@@ -14,8 +14,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -79,6 +81,20 @@ type apiError struct {
 func (e *apiError) Error() string { return e.msg }
 
 func main() {
+	// -health turns the binary into its own health probe: it GETs the
+	// configured /healthz and exits 0 (healthy) or 1 (not). The container
+	// runtime image is distroless — no shell, no curl — so the image's
+	// HEALTHCHECK has to be the binary itself. An orchestrator then learns
+	// the API is serving before it publishes the service, instead of
+	// guessing with a sleep. The address comes from the same
+	// TRACPARC_HTTP_ADDR the server listens on, so the probe cannot drift
+	// away from the listener.
+	health := flag.Bool("health", false, "probe the configured /healthz and exit (0 healthy, 1 not)")
+	flag.Parse()
+	if *health {
+		healthcheck(os.Getenv("TRACPARC_HTTP_ADDR"))
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("config", "err", err)
@@ -146,6 +162,46 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	slog.Info("stopped")
+}
+
+// healthcheck probes the server's own /healthz endpoint and exits with the
+// answer: 0 when the API is serving, 1 when it is not. It never touches the
+// database — the probe asks "is this process answering requests", which is
+// what an orchestrator needs to decide whether to route traffic here.
+//
+// The listener address is resolved the way the server resolves it: an empty
+// value means the default ":8080", and a wildcard host ("", "0.0.0.0",
+// "::") is dialled on loopback because that is where the local listener
+// actually answers.
+func healthcheck(addr string) {
+	if addr == "" {
+		addr = ":8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "health: cannot parse listen address %q: %v\n", addr, err)
+		os.Exit(1)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	url := "http://" + net.JoinHostPort(host, port) + "/healthz"
+
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "health: %s unreachable: %v\n", url, err)
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "health: %s returned %s\n", url, resp.Status)
+		os.Exit(1)
+	}
+	// A healthy answer ends the process here: the probe must not fall
+	// through into the server's startup path (which would need a database
+	// connection the probe deliberately does not make).
+	os.Exit(0)
 }
 
 // NewRouter builds the complete HTTP router. Extracted from main so the

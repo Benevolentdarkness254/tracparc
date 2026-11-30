@@ -1,0 +1,9 @@
+# The web image builds its own export from source — the local node_modules,
+# the local dist and the native project folders are not inputs to it.
+node_modules/
+.expo/
+dist/
+android/
+ios/
+maestro/
+*.log

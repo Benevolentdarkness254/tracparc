@@ -37,7 +37,8 @@ LAN_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split
 
 .PHONY: build test-unit test-integration test-system test-e2e test-all \
         db-test-reset db-test-migrate demo-password demo-up demo-down \
-        start-test-server stop-test-server
+        start-test-server stop-test-server \
+        docker-build docker-up docker-down docker-logs docker-reset docker-buildx
 
 build:
 	cd server && go build ./...
@@ -121,3 +122,56 @@ test-e2e:
 	maestro test -e PHONE=$${PHONE:-+254700000001} -e CODE=$${CODE:-000000} client/maestro
 
 test-all: test-unit test-integration
+
+# Container stack (ANCHOR D16).
+#
+# The compose stack validates the three pieces that CAN be containerised:
+# PostgreSQL (with the non-owner app role), the Go API and the Expo web
+# client. The mobile runtime is deliberately not here: an APK/IPA is not a
+# container, and iOS still needs macOS (ANCHOR §7) — that validation stays on
+# EAS and the device farm.
+#
+# The web image bakes EXPO_PUBLIC_API_BASE_URL into the bundle at build time,
+# so reaching the API from another machine means rebuilding with that address,
+# not just restarting the container.
+COMPOSE ?= docker compose
+# Architectures to build for: any host that runs the API or the web client.
+PLATFORMS ?= linux/amd64,linux/arm64
+
+docker-build:
+	$(COMPOSE) build
+
+# Bring the whole stack up: db -> migrations -> seed -> api -> web. The web
+# container waits for the API to report healthy, so the first page load never
+# races the API's startup.
+docker-up:
+	$(COMPOSE) up -d --build
+	@echo ""
+	@echo "API  : http://localhost:$${API_PORT:-8080}  (health: /healthz)"
+	@echo "Web  : http://localhost:$${WEB_PORT:-8082}"
+	@echo "DB   : postgres://tracparc_owner@localhost:$${DB_PORT:-5432}/tracparc"
+	@echo "Sign in: +254700000001 / tracparc2026   (parcel_ops_manager)"
+	@echo ""
+	@echo "Rebuild the web bundle for another host with:"
+	@echo "  EXPO_PUBLIC_API_BASE_URL=http://<your-lan-ip>:$${API_PORT:-8080} $(COMPOSE) build web && $(COMPOSE) up -d"
+
+docker-down:
+	$(COMPOSE) down
+
+docker-logs:
+	$(COMPOSE) logs -f api
+
+# Throw the database away and rebuild it from scratch. This is the target
+# that proves the migrations and the seed are self-contained: no leftovers
+# from a previous run can hide a broken migration.
+docker-reset:
+	$(COMPOSE) down -v
+	$(COMPOSE) up -d --build
+
+# Multi-architecture images without a registry: buildx writes OCI archives
+# that can be loaded into any Docker/OCI runtime (or pushed later).
+docker-buildx:
+	mkdir -p dist
+	docker buildx build --platform $(PLATFORMS) -f Dockerfile -o type=oci,dest=dist/tracparc-api.oci .
+	docker buildx build --platform $(PLATFORMS) -f client/Dockerfile -o type=oci,dest=dist/tracparc-web.oci ./client
+	@echo "OCI archives in dist/ (load with: docker load -i dist/tracparc-api.oci)"
