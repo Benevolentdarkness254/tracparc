@@ -12,7 +12,7 @@ Every hand-off from dispatch to delivery is recorded as an immutable event, so a
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows)
 
-[Features](#-features) · [Architecture](#-architecture) · [Quick start](#-quick-start-docker) · [Development setup](#-development-setup) · [Testing](#-testing) · [Project layout](#-project-layout)
+[Features](#-features) · [Architecture](#-architecture) · [Quick start](#-quick-start-docker) · [Development setup](#-development-setup) · [Testing](#-testing) · [FAQ](#-faq) · [Project layout](#-project-layout)
 
 </div>
 
@@ -335,6 +335,139 @@ npm run lint         # ESLint (Expo config)
 ```
 
 CI runs the unit, integration and system layers on every pull request.
+
+## ❓ FAQ
+
+### 🐳 The container stack
+
+**Do I need Docker?**
+
+No — Docker is the fastest path, not a requirement. The API, the database and the client
+also run directly from source (see [Development setup](#-development-setup)). Docker is
+what lets a reviewer see the whole system on a machine with no Go, Node or PostgreSQL
+installed.
+
+**Can I get the Android or iOS app as a Docker image?**
+
+No. An APK/IPA is not a container: the Android runtime *is* the device, and an iOS build
+needs macOS. Docker covers the **server, the database and the web client** — the web build
+is the same React Native codebase the phones run. The phone app is built through EAS or a
+local Gradle build and run on an emulator, a device or a device farm.
+
+**Which ports does the stack use?**
+
+API `8080`, web `8082`, PostgreSQL `5432`. Override them with `API_PORT`, `WEB_PORT` and
+`DB_PORT` in `.env`.
+
+**The web client loads but every request fails — why?**
+
+The API address is baked into the bundle at build time (`EXPO_PUBLIC_API_BASE_URL`), so a
+bundle built for `localhost` cannot reach an API on another host. Rebuild the web image
+with the right address:
+
+```bash
+EXPO_PUBLIC_API_BASE_URL=http://192.168.1.20:8080 docker compose build web
+docker compose up -d
+```
+
+**Why does the seed service log "database already seeded (4 users) — skipping"?**
+
+The fixtures are not idempotent, so the seed runs once against an empty database and then
+skips. That guard is what lets you re-run `docker compose up` without the stack dying on a
+duplicate key. `make docker-reset` deletes the volume and seeds from scratch.
+
+**`docker compose up` fails with "permission denied" on the Docker socket.**
+
+Your user is not in the `docker` group: `sudo usermod -aG docker $USER`, then log out and
+back in.
+
+**How do I check that the stack is healthy?**
+
+```bash
+docker compose ps                      # every service healthy or running
+curl localhost:8080/healthz            # -> ok
+docker compose logs -f api
+```
+
+The API image contains no curl or shell, so it probes its own `/healthz` through a
+`-health` flag — the container's health status is the same answer.
+
+**Can I build for an Apple Silicon or ARM machine?**
+
+`make docker-buildx` builds `linux/amd64` and `linux/arm64` and writes OCI archives to
+`dist/`. It needs the buildx plugin (`docker buildx version`).
+
+### 🔐 Accounts and access
+
+**How do I sign in?**
+
+With any of the demo accounts listed in [Quick start](#-quick-start-docker) and the
+password `tracparc2026`. Password sign-in is the everyday path; the one-time code is for
+first sign-in, password reset, the 30-day re-verification and step-up verification before
+a loss report.
+
+**Where do I get the one-time code?**
+
+By SMS once a gateway is configured. The container stack configures no gateway, so the API
+logs it — `docker compose logs api | grep "otp issued"`. The API never returns the code in
+a response; that is deliberate.
+
+**Does the container stack use the dev-auth header bypass?**
+
+No. `TRACPARC_DEV_AUTH` is off there, so the stack exercises the real JWT login path. The
+header bypass (`X-User-Id`, `X-Sacco-Id`, `X-Role`) exists only for local test runs.
+
+**Which database role does the API use?**
+
+The request path connects as `tracparc_app`, an ordinary role without `BYPASSRLS`, so
+PostgreSQL row-level security scopes every query to the caller's SACCO. The notification
+dispatcher connects as the maintenance role, because it must see every tenant's pending
+rows. Migrations run as the owner role.
+
+### 🗄️ Data and guarantees
+
+**Can two SACCOs share one database?**
+
+Yes — that is the design. One schema for every SACCO, `sacco_id` on every operational
+table, and isolation enforced by the database rather than by a `WHERE` clause.
+
+**Why can I not edit a parcel's status?**
+
+By design. Status is derived from the append-only custody log, and the database rejects
+updates and deletes on custody rows. The log is the evidence that settles a dispute, so
+editing it would destroy the very thing the system exists to provide.
+
+**What happens to events recorded while the phone is offline?**
+
+They queue in the device's SQLite outbox and sync on reconnect. Each event carries a
+client-generated unique ID, so a retry never creates a duplicate record.
+
+**How do I wipe the database and start over?**
+
+`make docker-reset` for the container stack, `make db-test-reset` for a local PostgreSQL
+test database. Both rebuild the schema from the migrations and re-apply the seed.
+
+**How do I run the migrations myself?**
+
+```bash
+migrate -path server/migrations \
+  -database 'postgres://tracparc_owner@localhost:5432/tracparc?sslmode=disable' up
+```
+
+Run it from the repository root. The API never migrates itself — in the container stack a
+separate one-shot `migrate` service does it before the API starts.
+
+### 📱 Mobile and devices
+
+**Can I run the end-to-end suite?**
+
+`make test-e2e` runs the Maestro flows and needs a running API plus an emulator or a
+device.
+
+**How do I point the mobile app at a different API?**
+
+`EXPO_PUBLIC_API_BASE_URL` is read at build time in Expo apps, so rebuild the app after
+changing it.
 
 ## 📁 Project layout
 
