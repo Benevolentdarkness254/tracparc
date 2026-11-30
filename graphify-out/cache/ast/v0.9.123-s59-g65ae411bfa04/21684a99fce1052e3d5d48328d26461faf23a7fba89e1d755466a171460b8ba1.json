@@ -1,1 +1,0 @@
-{"nodes": [{"id": "pkg_pilot_registry_api", "label": "pilot-registry-api", "file_type": "code", "type": "package", "ecosystem": "go", "source_file": "demo/pilot-registry/api/go.mod", "source_location": "L1"}], "edges": []}

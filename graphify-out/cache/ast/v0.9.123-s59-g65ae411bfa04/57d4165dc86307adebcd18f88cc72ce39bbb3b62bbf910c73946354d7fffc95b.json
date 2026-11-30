@@ -1,1 +1,0 @@
-{"nodes": [{"id": "$graphify-root$_server_migrations_000003_public_track_down_sql", "label": "000003_public_track.down.sql", "file_type": "code", "source_file": "server/migrations/000003_public_track.down.sql", "source_location": null}], "edges": []}

@@ -1,1 +1,0 @@
-{"nodes": [{"id": "$graphify-root$_server_migrations_000004_release_codes_down_sql", "label": "000004_release_codes.down.sql", "file_type": "code", "source_file": "server/migrations/000004_release_codes.down.sql", "source_location": null}], "edges": []}

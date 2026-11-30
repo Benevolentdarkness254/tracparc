@@ -6,3 +6,35 @@
 
 # OS noise
 .DS_Store
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AI coding assistants — local tooling only, never shared through git.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Agent instruction files (root and nested)
+AGENTS.md
+**/AGENTS.md
+CLAUDE.md
+**/CLAUDE.md
+GEMINI.md
+**/GEMINI.md
+.cursorrules
+*.mdc
+
+# Assistant workspaces: chat history, agent definitions, generated packets
+.opencode/
+.claude/
+.cursor/
+.aider*
+.continue/
+.windsurf/
+.gemini/
+.cody/
+.amp/
+.codeium/
+.mcp.json
+
+# Generated knowledge graphs and code indexes
+graphify-out/
+.graphify/
+*.graph.json
