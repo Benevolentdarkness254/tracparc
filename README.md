@@ -1,116 +1,390 @@
-# TracPrac — development home
+<div align="center">
 
-Source code for **TracPrac**, a cross-platform parcel delivery management and custody tracking
-application for Kenya's matatu SACCOs and their service users.
+# TracPrac
 
-This folder holds **code**. Planning, specifications and the academic documents live in
-**`~/Projects/tracparc`** — start there:
+**Verifiable parcel custody for Kenya's matatu SACCOs.**
 
-- `~/Projects/tracparc/ANCHOR.md` — what the project is (read this first)
-- `~/Codespace/backend-db-sync.md` — **the build guide you type from** (working master, right
-  next to the code)
-- `~/Projects/tracparc/docs/technical/` — architecture, tenancy model, SACCO data sourcing
+Every hand-off from dispatch to delivery is recorded as an immutable event, so a parcel dispute is settled by evidence, not memory.
 
-## Layout
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![React Native](https://img.shields.io/badge/React_Native-Expo-000020?logo=expo&logoColor=white)](https://expo.dev)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
+[![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows)
+
+[Features](#-features) · [Architecture](#-architecture) · [Quick start](#-quick-start-docker) · [Development setup](#-development-setup) · [Testing](#-testing) · [Project layout](#-project-layout)
+
+</div>
+
+---
+
+## Why TracPrac
+
+Parcel courier over Kenya's matatu network is everyday and affordable, but it runs on phone calls, handwritten notes and trust. When a parcel is offloaded at the wrong depot, released to the wrong person, or lost, there is **no record** to tell those failures apart, so every dispute becomes one person's word against another's.
+
+TracPrac gives SACCOs a custody record that can be trusted:
+
+- **Every transfer is an event.** Dispatch, transit, arrival and release are immutable rows with an identified actor and a server-side timestamp.
+- **Status is derived, never edited.** A parcel's state is computed from its history, so the record cannot be rewritten without leaving a trace.
+- **Built for the real network.** Events recorded offline are queued on the device and applied on reconnect, with no loss and no duplicates.
+
+## ✨ Features
+
+| | Feature | What it does |
+|---|---|---|
+| 🔐 | **Secure sign-in** | Phone + password for everyday use, with a one-time SMS code for first sign-in, password reset and periodic re-verification. Role-based access throughout. |
+| 📦 | **Parcel registration** | Register consignments with a unique identifier, destination and size, and confirm payment at the counter. |
+| ⛓️ | **Append-only custody log** | Each custody transfer is an immutable, reason-bearing event. No user group can alter a record. |
+| 🚚 | **Crew & vehicle manifests** | Depot staff assign crew to vehicles; crews record transit and arrival and read their vehicle's live manifest. |
+| 🔔 | **Notifications** | Status updates over the app, SMS (Africa's Talking / Twilio) and USSD for users without smartphones. |
+| 📍 | **Live tracking** | A public tracking view for senders and recipients, plus GPS position tracking for vehicles. |
+| 🧾 | **Loss reporting** | Compile the complete custody history of a missing parcel, with actor identity, as evidence. |
+| 🎫 | **Complaint ticketing** | Customers raise tickets on their own parcels; operations assign, respond and close them. |
+| 🎁 | **Loyalty & CRM** | Sender loyalty tiers and discounts, accrued from delivered parcels in an append-only ledger. |
+| 📊 | **Analytics** | Volume, route utilisation, repeat-customer and complaint views for SACCO executives. |
+| 🏢 | **Multi-SACCO by design** | One database and one schema, isolated per SACCO by PostgreSQL row-level security, not by application filters. |
+| 🎨 | **Per-SACCO branding** | Each SACCO's colours and logo applied at runtime, with a built-in theme as the offline fallback. |
+| 🔌 | **Read-only integration** | Reference data (vehicles, crew, routes, depots) arrives by API, CSV/XLSX import or manual entry. Nothing is written back to SACCO systems. |
+
+## 🏗️ Architecture
 
 ```
-tracparc/                 <- you are here (development home)
-├── server/               # Go + Gin API, one binary
-│   ├── cmd/tracparc/     # main.go — wiring, routes, shutdown
-│   ├── internal/         # config, db, auth, custody, notify, track
-│   └── migrations/       # golang-migrate: 000001–000005 (.up.sql / .down.sql)
-└── client/               # React Native data layer
-    ├── outbox.ts         # SQLite outbox + capture() + sync engine (drain, backoff, park)
-    └── gps_outbox.ts     # GPS twin: offline position fixes, retry-safe by device time
+┌──────────────────────────┐        ┌──────────────────────────┐
+│  Mobile & web client     │        │   Pilot registry (read)  │
+│  React Native · Expo     │        │   SACCO reference data   │
+│  SQLite offline outbox   │        └────────────┬─────────────┘
+└────────────┬─────────────┘                     │ read-only
+             │ REST / JSON (JWT)                 │
+             ▼                                   ▼
+┌──────────────────────────────────────────────────────────────┐
+│  API — Go + Gin, single binary                                │
+│  auth · custody ingest · tracking · notifications · registry │
+└────────────┬───────────────────────────────┬─────────────────┘
+             │ tenant-scoped SQL (pgx)       │ SMS / USSD / OTP
+             ▼                               ▼
+┌──────────────────────────────┐   ┌──────────────────────────┐
+│  PostgreSQL 18               │   │  Africa's Talking/Twilio │
+│  RLS + non-owner app role    │   └──────────────────────────┘
+│  append-only custody log     │
+└──────────────────────────────┘
 ```
 
-The React Native **screens** are built with AI tools; the data layer and everything under
-`server/` are typed by hand. See guide Part 4 for the boundary those tools may not cross.
+**Design principles that the code enforces, not just documents:**
 
-## First commands
+1. **Append-only custody** — the database rejects updates and deletes on custody rows. Parcel status is derived from the log.
+2. **Idempotent by design** — every client-generated event carries a unique ID, so retries over a flaky network never create duplicate records.
+3. **Tenant isolation in the database** — PostgreSQL row-level security plus a non-owner `tracparc_app` role. A missing `WHERE` clause cannot leak another SACCO's data.
+4. **Server time, never device time** — event ordering is anchored on the server clock.
+5. **Retire, never delete** — reference-data rows are retired, so historical custody events always resolve to the right vehicle and actor.
 
-```fish
-cd ~/Codespace/tracparc
-migrate -version                      # should print: dev
-go build ./...                        # should be silent
+### Tech stack
+
+| Layer | Technology |
+|---|---|
+| Client | React Native, Expo, TypeScript, Expo Router |
+| Offline storage | SQLite (`expo-sqlite`) outbox with a sync engine |
+| API | Go 1.26, Gin, single static binary |
+| Database | PostgreSQL 18, pgx with raw SQL (no ORM) |
+| Migrations | golang-migrate |
+| Messaging | Africa's Talking & Twilio (SMS, USSD, OTP) |
+| Containers | Docker, Docker Compose, distroless API image, nginx for the web client |
+| CI | GitHub Actions |
+
+## 🚀 Quick start (Docker)
+
+The fastest way to see the whole system running. You need **only Docker**, no local Go, Node or PostgreSQL.
+
+```bash
+git clone https://github.com/Benevolentdarkness254/tracparc.git
+cd tracparc
+make docker-up
 ```
 
-Database: `tracparc` on `localhost:5432` (PostgreSQL 18). Migrations run as `tracparc_owner`;
-the API connects as `tracparc_app`.
+When the stack is healthy:
 
-## Demo sign-in
+| Service | URL | Notes |
+|---|---|---|
+| Web client | http://localhost:8082 | Expo web build served by nginx |
+| API | http://localhost:8080/healthz | Go binary, distroless image |
+| PostgreSQL | `localhost:5432/tracparc` | Owner `tracparc_owner`, app role `tracparc_app` |
 
-The seeded demo accounts share **one** password, so a demo never depends on reading a
-one-time code out of a server log while presenting:
+Sign in with any demo account (password `tracparc2026`):
 
 | Phone | Name | Role |
 |---|---|---|
-| `+254700000001` | Amina Otieno | parcel_ops_manager |
-| `+254700000002` | Joseph Kimani | vehicle_crew |
-| `+254700000004` | Grace Wanjiru | sender |
-| `+254700000005` | Faith Achieng | depot_handler |
-| `+254700000006` | Moses Njoroge | tech_admin |
+| `+254700000001` | Amina Otieno | Parcel operations manager |
+| `+254700000002` | Joseph Kimani | Vehicle crew |
+| `+254700000004` | Grace Wanjiru | Sender |
+| `+254700000005` | Faith Achieng | Depot handler |
+| `+254700000006` | Moses Njoroge | Technical administrator |
 
-Password: `tracparc2026` (a demo credential — never load it into a real database).
-Apply it to whichever database you run the API against:
+> The demo password is a **demo credential**. Never load it into a real database.
 
-```fish
-make demo-password                                  # the dev database
-make demo-password OWNER_URL='postgres://tracparc_owner@localhost:5432/tracparc_demo?sslmode=disable'
+Useful commands:
+
+```bash
+make docker-logs     # tail the API
+make docker-down     # stop, keep the database volume
+make docker-reset    # stop, delete the volume and rebuild from scratch
 ```
 
-`make db-test-reset` applies it to `tracparc_test` as part of the seed. The one-time
-code remains for first sign-in, password reset and the 30-day re-verification
-("Sign in with a code instead" on the login screen).
+`make docker-reset` is the honest test of the stack: it discards the database and rebuilds it from the migrations and seed, so a broken migration cannot hide behind old data.
 
-## API testing
+## 💻 Development setup
 
-Bruno is the API testing tool — the collection lives at `bruno/` in this repo (open the folder
-as a collection in the Bruno app, pick the `Dev` environment). Requests capture the JWT session
-automatically after `Verify OTP`; the one manual step is pasting the OTP code from the server
-log into the `otp_code` variable — the API deliberately never returns the code in a response.
+Pick your operating system. Each section gets you to a running API and a working test suite.
 
-## Container stack (Docker)
+### Prerequisites (all platforms)
 
-The API, the database and the web client are containerised so the whole system can be
-validated on any machine with Docker — no local PostgreSQL, no local Go toolchain, no local
-Node install (ANCHOR D16).
-
-```fish
-make docker-up          # build images, start db -> migrate -> seed -> api -> web
-make docker-logs        # tail the API
-make docker-down        # stop (keep the database volume)
-make docker-reset       # stop AND delete the volume, then rebuild from scratch
-```
-
-`make docker-reset` is the honest test of the stack: it throws the database away and
-rebuilds it from the migrations plus the seed, so nothing from an earlier run can hide a
-broken migration.
-
-| Service | URL / port | What it is |
+| Tool | Version | Used for |
 |---|---|---|
-| Web client | http://localhost:8082 | Expo web export served by nginx |
-| API | http://localhost:8080 (`/healthz`) | Go binary in a distroless image |
-| PostgreSQL | `localhost:5432/tracparc` | owner `tracparc_owner`, app role `tracparc_app` |
-| Pilot registry | internal only | the read-only reference-data API (`demo/pilot-registry`) |
+| Git | any recent | Cloning and version control |
+| Go | 1.26 | The API (`server/`) |
+| PostgreSQL | 18 | The database |
+| golang-migrate | v4 | Schema migrations (`migrate`) |
+| Node.js + npm | Node 22 | The client (`client/`) |
+| Docker (optional) | 24+ | The full container stack |
+| `make`, `psql`, `jq`, `curl` | any | Build, test and system-suite tasks |
 
-Sign in with any of the [demo accounts](#demo-sign-in) above — password `tracparc2026`.
-The API runs with **real JWT authentication** (no dev-auth header bypass) against the
-seeded data, so the container stack exercises the same login path as production.
+Clone the repo once, then follow your platform:
 
-**Reaching the stack from another machine.** The web bundle bakes the API address in at
-build time, so a phone or a second computer needs the image rebuilt with the right address:
-
-```fish
-EXPO_PUBLIC_API_BASE_URL=http://192.168.1.20:8080 docker compose build web
-docker compose up -d
+```bash
+git clone https://github.com/Benevolentdarkness254/tracparc.git
+cd tracparc
+cp .env.example .env     # fill in real values; .env is git-ignored
 ```
 
-**Other architectures.** `make docker-buildx` builds the API and web images for
-`linux/amd64,linux/arm64` and writes OCI archives to `dist/`.
+---
 
-**What Docker does *not* cover.** The mobile runtime is not containerised: an APK/IPA is
-not a container, the Android build still runs through EAS or a local Gradle build, and iOS
-still needs macOS (ANCHOR §7). Docker validates the server, the database and the web client;
-device flows stay on emulators and the Maestro suite (`make test-e2e`).
+### 🐧 Linux (Ubuntu / Debian)
 
+```bash
+# Toolchain and database
+sudo apt update
+sudo apt install -y git make postgresql postgresql-client jq curl
+sudo systemctl enable --now postgresql
+
+# Go 1.26 — official tarball (apt often ships an older Go)
+curl -LO https://go.dev/dl/go1.26.0.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.26.0.linux-amd64.tar.gz
+echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' >> ~/.bashrc && source ~/.bashrc
+
+# golang-migrate
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+
+# Node 22 for the client (matches client/Dockerfile)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+**Create the database roles** (owner runs migrations, app role serves requests):
+
+```bash
+sudo -u postgres psql <<'SQL'
+CREATE ROLE tracparc_owner LOGIN;
+CREATE ROLE tracparc_app   LOGIN PASSWORD 'tracparc_app_dev';
+CREATE DATABASE tracparc OWNER tracparc_owner;
+SQL
+```
+
+Then run the migrations and the API:
+
+```bash
+migrate -path server/migrations -database 'postgres://tracparc_owner@localhost:5432/tracparc?sslmode=disable' up
+cd server && TRACPARC_DATABASE_URL='postgres://tracparc_app:tracparc_app_dev@localhost:5432/tracparc?sslmode=disable' TRACPARC_DEV_AUTH=true TRACPARC_JWT_SECRET=dev-secret go run ./cmd/tracparc
+```
+
+> **Docker alternative:** `sudo apt install docker.io docker-compose-v2`, add yourself to the `docker` group (`sudo usermod -aG docker $USER`, then log out and back in), and use [Quick start](#-quick-start-docker).
+
+---
+
+### 🍎 macOS (Apple Silicon & Intel)
+
+```bash
+# Toolchain via Homebrew
+brew install git make go postgresql@18 jq golang-migrate node
+brew services start postgresql@18
+
+# Make psql and migrate available
+echo 'export PATH="/opt/homebrew/opt/postgresql@18/bin:$HOME/go/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+**Create the database roles:**
+
+```bash
+psql postgres <<'SQL'
+CREATE ROLE tracparc_owner LOGIN;
+CREATE ROLE tracparc_app   LOGIN PASSWORD 'tracparc_app_dev';
+CREATE DATABASE tracparc OWNER tracparc_owner;
+SQL
+```
+
+Run the migrations and the API (same commands as Linux):
+
+```bash
+migrate -path server/migrations -database 'postgres://tracparc_owner@localhost:5432/tracparc?sslmode=disable' up
+cd server && TRACPARC_DATABASE_URL='postgres://tracparc_app:tracparc_app_dev@localhost:5432/tracparc?sslmode=disable' TRACPARC_DEV_AUTH=true TRACPARC_JWT_SECRET=dev-secret go run ./cmd/tracparc
+```
+
+> **Docker alternative:** install [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/) and use [Quick start](#-quick-start-docker). Docker images build for both `arm64` and `amd64`.
+
+---
+
+### 🪟 Windows (10 / 11)
+
+Use **PowerShell** as Administrator for the installs, or run everything inside **WSL 2** (recommended — every command in the Linux section then works unchanged).
+
+**Option A — WSL 2 (recommended)**
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+Open the Ubuntu shell and follow the [Linux](#-linux-ubuntu--debian) section exactly.
+
+**Option B — native Windows**
+
+```powershell
+# Package managers
+winget install --id Git.Git -e
+winget install --id GoLang.Go -e
+winget install --id PostgreSQL.PostgreSQL.18 -e
+winget install --id OpenJS.NodeJS.LTS -e
+winget install --id ezwinports.make -e
+winget install --id jqlang.jq -e
+
+# golang-migrate (run in a new terminal so PATH refreshes)
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+```
+
+Create the roles with **pgAdmin** or `psql` (installed with PostgreSQL), using the same `CREATE ROLE` / `CREATE DATABASE` statements as above. Then, from the repo root in PowerShell:
+
+```powershell
+migrate -path server/migrations -database "postgres://tracparc_owner@localhost:5432/tracparc?sslmode=disable" up
+cd server
+$env:TRACPARC_DATABASE_URL = "postgres://tracparc_app:tracparc_app_dev@localhost:5432/tracparc?sslmode=disable"
+$env:TRACPARC_DEV_AUTH = "true"
+$env:TRACPARC_JWT_SECRET = "dev-secret"
+go run ./cmd/tracparc
+```
+
+> **Docker alternative:** install [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop/) with the WSL 2 backend, then `make docker-up` from PowerShell or WSL.
+
+---
+
+### Running the client
+
+The client is an Expo app. From `client/`:
+
+```bash
+cd client
+npm ci                  # or: bun install
+npx expo start          # press w for web, a for Android, i for iOS (macOS)
+```
+
+| Target | Command | Requires |
+|---|---|---|
+| Web | `npx expo start --web` | Any OS, a modern browser |
+| Android | `npx expo run:android` | Android Studio + an emulator or device |
+| iOS | `npx expo run:ios` | **macOS + Xcode** (iOS is code-only in the pilot; see below) |
+
+To point the client at a running API, set `EXPO_PUBLIC_API_BASE_URL` (for example `http://localhost:8080`). It is baked in at build time, so rebuild after changing it.
+
+> **iOS note:** the codebase supports iOS, but the project period validates Android and web only. Building for iOS needs a Mac.
+
+### Environment variables
+
+`.env.example` documents every setting. The essentials for local development:
+
+| Variable | Purpose |
+|---|---|
+| `TRACPARC_DATABASE_URL` | Request-path connection, using the **non-owner** `tracparc_app` role |
+| `TRACPARC_NOTIFY_DATABASE_URL` | Notification dispatcher connection (maintenance role) |
+| `TRACPARC_HTTP_ADDR` | API listen address, default `:8080` |
+| `TRACPARC_JWT_SECRET` | Signs access tokens. Required unless `TRACPARC_DEV_AUTH=true` |
+| `TRACPARC_DEV_AUTH` | Local-only header auth bypass. **Never enable in production** |
+| `TRACPARC_TWILIO_*` | Optional SMS gateway. Unset means messages are logged only |
+
+Secrets belong in `.env`, which is git-ignored. Never commit credentials.
+
+## 🧪 Testing
+
+The suite is layered, from pure logic to a running device. Everything runs against disposable state, and no test writes to the production database.
+
+| Layer | Command | Needs a running server? |
+|---|---|---|
+| Unit (Go) | `make test-unit` | No |
+| Integration (real router + RLS) | `make test-integration` | DB only |
+| System (black-box HTTP journey) | `make test-system` | Yes |
+| E2E (Maestro, device flows) | `make test-e2e` | Yes, plus emulator or device |
+| Load (k6) | see `tests/k6/README.md` | Yes |
+| API collection (Bruno) | see `bruno/README.md` | Yes |
+
+```bash
+make test-all        # unit + integration: the fast, self-contained gate
+```
+
+Client checks:
+
+```bash
+cd client
+npm run typecheck    # TypeScript
+npm test             # Jest
+npm run lint         # ESLint (Expo config)
+```
+
+CI runs the unit, integration and system layers on every pull request.
+
+## 📁 Project layout
+
+```
+tracparc/
+├── server/                 # Go + Gin API — one binary
+│   ├── cmd/tracparc/       # main.go — wiring, routes, graceful shutdown
+│   ├── internal/           # config · db · auth · custody · notify · track
+│   └── migrations/         # golang-migrate: versioned .up.sql / .down.sql
+├── client/                 # Expo / React Native app
+│   ├── app/                # Expo Router screens (auth, tracking)
+│   ├── src/                # components, features, theme, lib
+│   ├── outbox.ts           # SQLite outbox + sync engine (drain, backoff, park)
+│   └── gps_outbox.ts       # offline GPS fixes, retry-safe by device time
+├── tests/                  # fixtures, system suite, k6 load tests
+├── bruno/                  # API collection (Bruno)
+├── demo/pilot-registry/    # sample SACCO reference data (CSV)
+├── docker/postgres/        # database image and init scripts
+├── docker-compose.yml      # db → migrate → seed → api → web
+├── Dockerfile              # API image (distroless)
+└── Makefile                # build, test, demo and docker tasks
+```
+
+The [Makefile](Makefile) is the authoritative command reference: every target is listed there with a comment explaining what it does.
+
+## 🤝 Contributing
+
+1. Create a branch from `main`: `git checkout -b feature/your-change`.
+2. Make your change and keep commits focused.
+3. Run `make test-all` and the client checks before pushing.
+4. Open a pull request. CI must pass before review.
+
+**Code conventions**
+
+- Comments explain **why**, especially where a guarantee is enforced (for example, in the database rather than the application).
+- Identifiers use the lowercase spelling `tracparc` (database, roles, Go module, client database `tracparc.db`).
+- Custody rows are append-only. Do not add code that updates or deletes them.
+
+## 🔒 Security
+
+Please **do not open a public issue for a security vulnerability.** Report it privately to the maintainers through GitHub's private vulnerability reporting for this repository.
+
+## 📄 License
+
+No license has been chosen yet. Until one is added, all rights are reserved by the author. Before publishing, pick a license and add a `LICENSE` file.
+
+---
+
+<div align="center">
+
+Built with care for the matatu sector — and for everyone who has ever waited for a parcel that never came.
+
+</div>

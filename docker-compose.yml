@@ -32,7 +32,11 @@ services:
       # non-owner app role BEFORE the migrations grant rights to it.
       TRACPARC_APP_PASSWORD: ${TRACPARC_APP_PASSWORD:-tracparc_app}
     volumes:
-      - db-data:/var/lib/postgresql/data
+      # PostgreSQL 18's image stores data in major-version-specific
+      # subdirectories of /var/lib/postgresql (pg_ctlcluster layout) and
+      # REFUSES to start if /var/lib/postgresql/data is a mount point. The
+      # volume therefore belongs on the parent directory.
+      - db-data:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "${DB_PORT:-5432}:5432"
@@ -48,7 +52,9 @@ services:
   # The server does not migrate itself — golang-migrate does, as the owner
   # role. One-shot service: it runs to completion and exits.
   migrate:
-    image: migrate/migrate:v4
+    # Pinned to a real v4 release: the floating "v4" tag does not exist on
+    # Docker Hub (the tags are "4", "latest" and the versioned "v4.x.y").
+    image: migrate/migrate:v4.20.1
     depends_on:
       db:
         condition: service_healthy
@@ -76,6 +82,16 @@ services:
     command:
       - |
         set -euo pipefail
+        # The fixture is a FRESH-database fixture: it inserts rows with fixed
+        # ids, so a second run dies on a duplicate key. The stack has to
+        # survive a restart, so seed an empty database and treat an
+        # already-seeded one as success (migrate is idempotent in the same
+        # way — it reports "no change").
+        seeded=$(psql -h db -U tracparc_owner -d tracparc -tAc "select count(*) from users" 2>/dev/null || echo 0)
+        if [ "$$seeded" != "0" ]; then
+          echo "database already seeded ($$seeded users) — skipping"
+          exit 0
+        fi
         psql -h db -U tracparc_owner -d tracparc -v ON_ERROR_STOP=1 -f /fixtures/seed.sql
         psql -h db -U tracparc_owner -d tracparc -v ON_ERROR_STOP=1 -f /fixtures/demo_password.sql
     restart: "no"
