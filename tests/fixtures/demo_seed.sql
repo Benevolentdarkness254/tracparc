@@ -1,0 +1,284 @@
+-- ============================================================
+-- TracPrac — demo fixture (tests/fixtures/demo_seed.sql)
+-- ============================================================
+-- Applied to a FRESH tracparc_demo database AFTER all migrations
+-- (make db-demo-reset). It reproduces the state the product demo is
+-- built around:
+--
+--   * one SACCO ("Umoja Shuttle") with the pilot registry mirrored in
+--     as reference data (depots, routes, vehicles, rates, crew),
+--   * five people with a role each, plus the eight registry crew,
+--   * four parcels at four different points of their journey — one
+--     delivered, one waiting at the destination depot, one on the
+--     road, one still being priced — so every screen of the app has
+--     something real to show,
+--   * the custody event log behind those parcels. Parcel status is
+--     DERIVED from this log; nothing here sets a status field,
+--   * complaints, loyalty, issue reports and import reports, so the
+--     operations screens are not empty either.
+--
+-- Run it with the OWNER role (psql): the app role is RLS-scoped and
+-- cannot see a tenant before app.sacco_id is set.
+--
+-- Timestamps are FIXED on purpose. The fixture must produce the same
+-- database on every machine, and the parcel codes (UMO-20261125-0001
+-- …) encode the day the parcel was created.
+--
+-- NEVER load this file into a real database: the demo accounts it
+-- creates get a known password from tests/fixtures/demo_password.sql.
+
+BEGIN;
+
+-- Tenant ----------------------------------------------------------------
+INSERT INTO saccos (id, name, created_at) OVERRIDING SYSTEM VALUE
+VALUES (1, 'Umoja Shuttle', '2026-11-29 22:49:20+03');
+
+-- People ----------------------------------------------------------------
+-- Role ids are fixed by the migration seed:
+-- 1 sender · 2 recipient · 3 depot_handler · 4 vehicle_crew
+-- 5 parcel_ops_manager · 6 observer · 7 tech_admin
+--
+-- users.imported_by points back at users, so the importer (Moses, the
+-- tech_admin) has to exist before the rows that credit him.
+INSERT INTO users (id, sacco_id, role_id, phone, name, created_at, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (5, 1, 7, '+254700000006', 'Moses Njoroge',    '2026-11-29 22:49:20+03', 'manual', NULL, '2026-11-29 22:49:20+03', NULL), -- tech_admin: runs the imports
+    (3, 1, 1, '+254700000004', 'Grace Wanjiru',     '2026-11-29 22:49:20+03', 'manual', NULL, '2026-11-29 22:49:20+03', NULL), -- sender
+    (1, 1, 5, '+254700000001', 'Amina Otieno',      '2026-11-29 22:49:20+03', 'file',   'CRE-002', '2026-11-30 14:51:41+03', 5), -- parcel_ops_manager
+    (2, 1, 4, '+254700000002', 'Joseph Kimani',    '2026-11-29 22:49:20+03', 'file',   'CRE-001', '2026-11-30 14:51:41+03', 5), -- vehicle_crew
+    (4, 1, 3, '+254700000005', 'Faith Achieng',     '2026-11-29 22:49:20+03', 'file',   'CRE-003', '2026-11-30 14:51:41+03', 5), -- depot_handler
+    (6, 1, 2, '+254710000004', 'Peter Omondi',     '2026-11-29 22:49:20+03', 'file',   'CRE-004', '2026-11-30 14:51:41+03', 5),
+    (7, 1, 2, '+254710000005', 'Mary Wambui',      '2026-11-29 22:49:20+03', 'file',   'CRE-005', '2026-11-30 14:51:41+03', 5),
+    (8, 1, 2, '+254710000006', 'Samuel Kiptoo',    '2026-11-29 22:49:20+03', 'file',   'CRE-006', '2026-11-30 14:51:41+03', 5),
+    (9, 1, 2, '+254710000007', 'Anne Njeri',       '2026-11-29 22:49:20+03', 'file',   'CRE-007', '2026-11-30 14:51:41+03', 5),
+    (10, 1, 2, '+254710000008', 'David Mwangi',    '2026-11-29 22:49:20+03', 'file',   'CRE-008', '2026-11-30 14:51:41+03', 5);
+
+-- Reference data --------------------------------------------------------
+-- The pilot registry (demo/pilot-registry/csv) mirrored in, the way the
+-- import endpoint mirrors it: source='file', external_id from the CSV.
+INSERT INTO depots (id, sacco_id, name, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (9,  1, 'Nairobi', 'file', 'DEP-001', '2026-11-30 14:44:22+03', 5),
+    (10, 1, 'Nakuru',  'file', 'DEP-002', '2026-11-30 14:44:22+03', 5),
+    (11, 1, 'Kericho', 'file', 'DEP-003', '2026-11-30 14:44:22+03', 5),
+    (12, 1, 'Kisumu',  'file', 'DEP-004', '2026-11-30 14:44:22+03', 5);
+
+INSERT INTO routes (id, sacco_id, origin, destination, stages, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 'Nairobi', 'Kisumu', '["Nakuru", "Kericho"]', 'file', 'RTE-001', '2026-11-30 14:44:32+03', 5),
+    (2, 1, 'Nairobi', 'Eldoret', '["Nakuru", "Kakamega"]', 'file', 'RTE-002', '2026-11-30 14:44:32+03', 5),
+    (3, 1, 'Kisumu',  'Nairobi', '["Kericho", "Nakuru"]', 'file', 'RTE-003', '2026-11-30 14:44:32+03', 5),
+    (4, 1, 'Nairobi', 'Mombasa', '["Voi", "Mariakani"]',  'file', 'RTE-004', '2026-11-30 14:44:32+03', 5);
+
+INSERT INTO vehicles (id, sacco_id, plate, capacity_kg, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 'KDA 123A', 900,  'file', 'VEH-001', '2026-11-30 14:51:41+03', 5),
+    (2, 1, 'KDA 124B', 800,  'file', 'VEH-002', '2026-11-30 14:51:41+03', 5),
+    (3, 1, 'KDA 125C', 1000, 'file', 'VEH-003', '2026-11-30 14:51:41+03', 5),
+    (4, 1, 'KDA 126D', 1200, 'file', 'VEH-004', '2026-11-30 14:51:41+03', 5),
+    (5, 1, 'KDA 127E', 900,  'file', 'VEH-005', '2026-11-30 14:51:41+03', 5),
+    (6, 1, 'KDA 128F', 750,  'file', 'VEH-006', '2026-11-30 14:51:41+03', 5);
+
+INSERT INTO price_rates (id, sacco_id, destination, size_class, fee, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (1,  1, 'Kisumu',  'small',  450,  'file', 'RATE-004', '2026-11-30 14:44:22+03', 5),
+    (2,  1, 'Kisumu',  'medium', 700,  'file', 'RATE-005', '2026-11-30 14:44:22+03', 5),
+    (3,  1, 'Kisumu',  'large',  1000, 'file', 'RATE-006', '2026-11-30 14:44:22+03', 5),
+    (4,  1, 'Nakuru',  'small',  250,  'file', 'RATE-001', '2026-11-30 14:44:22+03', 5),
+    (5,  1, 'Nakuru',  'medium', 400,  'file', 'RATE-002', '2026-11-30 14:44:22+03', 5),
+    (6,  1, 'Nakuru',  'large',  600,  'file', 'RATE-003', '2026-11-30 14:44:22+03', 5),
+    (7,  1, 'Eldoret', 'small',  350,  'file', 'RATE-007', '2026-11-30 14:44:22+03', 5),
+    (8,  1, 'Eldoret', 'medium', 550,  'file', 'RATE-008', '2026-11-30 14:44:22+03', 5),
+    (9,  1, 'Eldoret', 'large',  850,  'file', 'RATE-009', '2026-11-30 14:44:22+03', 5),
+    (10, 1, 'Mombasa', 'small',  600,  'file', 'RATE-010', '2026-11-30 14:44:22+03', 5),
+    (11, 1, 'Mombasa', 'medium', 950,  'file', 'RATE-011', '2026-11-30 14:44:22+03', 5),
+    (12, 1, 'Mombasa', 'large',  1400, 'file', 'RATE-012', '2026-11-30 14:44:22+03', 5);
+
+INSERT INTO crew_members (id, sacco_id, user_id, name, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 6,  'Peter Omondi',  'file', 'CRE-004', '2026-11-30 14:51:41+03', 5),
+    (2, 1, 7,  'Mary Wambui',   'file', 'CRE-005', '2026-11-30 14:51:41+03', 5),
+    (3, 1, 8,  'Samuel Kiptoo', 'file', 'CRE-006', '2026-11-30 14:51:41+03', 5),
+    (4, 1, 9,  'Anne Njeri',    'file', 'CRE-007', '2026-11-30 14:51:41+03', 5),
+    (5, 1, 10, 'David Mwangi',  'file', 'CRE-008', '2026-11-30 14:51:41+03', 5),
+    (6, 1, 2,  'Joseph Kimani', 'file', 'CRE-001', '2026-11-30 14:51:41+03', 5),
+    (7, 1, 1,  'Amina Otieno',  'file', 'CRE-002', '2026-11-30 14:51:41+03', 5),
+    (8, 1, 4,  'Faith Achieng',  'file', 'CRE-003', '2026-11-30 14:51:41+03', 5);
+
+-- One crew member is on the road: Joseph (user 2) drives KDA 123A.
+INSERT INTO crew_assignments (id, sacco_id, user_id, vehicle_id, assigned_at, assigned_by) OVERRIDING SYSTEM VALUE
+VALUES (1, 1, 2, 1, '2026-11-30 13:31:37+03', 4);
+
+-- Parcels ----------------------------------------------------------------
+-- The code encodes the registration day. No status column: the status of
+-- every one of these is derived from its custody events below.
+INSERT INTO parcels (id, sacco_id, code, route_id, sender_name, sender_phone, recipient_name, recipient_phone, created_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 'UMO-20261125-0001', 1, 'Grace Wanjiru', '+254700000004', 'John Mwangi',  '+254711100001', '2026-11-29 22:49:20+03'),
+    (2, 1, 'UMO-20261127-0002', 1, 'Grace Wanjiru', '+254700000004', 'Susan Atieno', '+254711100002', '2026-11-29 22:49:20+03'),
+    (3, 1, 'UMO-20261129-0003', 1, 'Brian Ouma',   '+254722300003', 'Faith Achieng', '+254700000005', '2026-11-29 22:49:20+03'),
+    (4, 1, 'UMO-20261129-0004', 1, 'Brian Ouma',   '+254722300003', 'Ali Hassan',   '+254711100004', '2026-11-29 22:49:20+03');
+
+-- Custody events ---------------------------------------------------------
+-- THE event log: append-only, and the only place a parcel's status comes
+-- from. Each event carries a client-generated UUID so a retry can never
+-- duplicate a row.
+--
+-- Parcel 1: full journey Nairobi -> Nakuru -> Kericho -> Kisumu, released.
+-- Parcel 2: same route, arrived at Kisumu but not yet released (the
+--           recipient has not collected it).
+-- Parcel 3: dispatched from Nairobi, on the road.
+-- Parcel 4: registered and priced only — still at the counter.
+INSERT INTO custody_events (id, event_uuid, sacco_id, parcel_id, event_type, actor_id, captured_at, received_at, payload) OVERRIDING SYSTEM VALUE
+VALUES
+    -- Parcel 1 — delivered and released
+    (1,  '11111111-1111-4111-8111-111111111111', 1, 1, 'registered',       3, '2026-11-25 22:49:20+03', '2026-11-29 22:49:20+03', '{"source": "demo"}'),
+    (2,  '22222222-2222-4222-8222-222222222222', 1, 1, 'price_confirmed',  3, '2026-11-25 22:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 650}'),
+    (3,  '33333333-3333-4333-8333-333333333333', 1, 1, 'payment_confirmed',4, '2026-11-25 22:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 650}'),
+    (4,  '44444444-4444-4444-8444-444444444444', 1, 1, 'id_issued',        4, '2026-11-25 22:49:20+03', '2026-11-29 22:49:20+03', '{"code": "UMO-20261125-0001"}'),
+    (5,  '55555555-5555-4555-8555-555555555555', 1, 1, 'dispatched',       2, '2026-11-26 22:49:20+03', '2026-11-29 22:49:20+03', '{"vehicle": "KDA 123A"}'),
+    (6,  '66666666-6666-4666-8666-666666666666', 1, 1, 'in_transit',       2, '2026-11-26 22:49:20+03', '2026-11-29 22:49:20+03', '{"location": "Nakuru"}'),
+    (7,  '77777777-7777-4777-8777-777777777777', 1, 1, 'arrived',          4, '2026-11-28 22:49:20+03', '2026-11-29 22:49:20+03', '{"depot": "Kisumu"}'),
+    (8,  '88888888-8888-4888-8888-888888888888', 1, 1, 'released',         4, '2026-11-29 02:49:20+03', '2026-11-29 22:49:20+03', '{"code": "release-code-valid"}'),
+    -- Parcel 2 — arrived, waiting for collection
+    (9,  '99999999-9999-4999-8999-999999999999', 1, 2, 'registered',       3, '2026-11-27 22:49:20+03', '2026-11-29 22:49:20+03', '{"source": "demo"}'),
+    (10, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 2, 'price_confirmed',  3, '2026-11-27 22:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 450}'),
+    (11, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 1, 2, 'payment_confirmed',4, '2026-11-27 22:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 450}'),
+    (12, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 1, 2, 'id_issued',        4, '2026-11-27 22:49:20+03', '2026-11-29 22:49:20+03', '{"code": "UMO-20261127-0002"}'),
+    (13, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 1, 2, 'dispatched',       2, '2026-11-28 10:49:20+03', '2026-11-29 22:49:20+03', '{"vehicle": "KDA 123A"}'),
+    (14, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 1, 2, 'in_transit',       2, '2026-11-28 16:49:20+03', '2026-11-29 22:49:20+03', '{"location": "Kericho"}'),
+    (15, 'ffffffff-ffff-4fff-8fff-ffffffffffff', 1, 2, 'arrived',          4, '2026-11-29 20:49:20+03', '2026-11-29 22:49:20+03', '{"depot": "Kisumu"}'),
+    -- Parcel 3 — on the road
+    (16, '00000001-0000-4000-8000-000000000001', 1, 3, 'registered',       3, '2026-11-29 16:49:20+03', '2026-11-29 22:49:20+03', '{"source": "demo"}'),
+    (17, '00000002-0000-4000-8000-000000000002', 1, 3, 'price_confirmed',  3, '2026-11-29 16:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 950}'),
+    (18, '00000003-0000-4000-8000-000000000003', 1, 3, 'payment_confirmed',1, '2026-11-29 17:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 950}'),
+    (19, '00000004-0000-4000-8000-000000000004', 1, 3, 'id_issued',        1, '2026-11-29 17:49:20+03', '2026-11-29 22:49:20+03', '{"code": "UMO-20261129-0003"}'),
+    -- Parcel 4 — registered and priced, still at the counter
+    (20, '00000005-0000-4000-8000-000000000005', 1, 4, 'registered',       3, '2026-11-29 21:49:20+03', '2026-11-29 22:49:20+03', '{"source": "demo"}'),
+    (21, '00000006-0000-4000-8000-000000000006', 1, 4, 'price_confirmed',  3, '2026-11-29 21:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 450}'),
+    -- Parcel 3 left Nairobi on the assigned vehicle (the newest event:
+    -- the one the tracking screen reads).
+    (22, '35a18a66-3ff5-4bf6-a440-9e20404a9ec0', 1, 3, 'dispatched',       4, '2026-11-30 13:31:45+03', '2026-11-30 13:31:45+03', '{"depot": "Nairobi", "vehicle_id": 1}');
+
+-- Operations -------------------------------------------------------------
+-- A closed complaint on the delivered parcel and an open one on the parcel
+-- still in transit: the support screen has something to show either way.
+INSERT INTO complaints (id, sacco_id, parcel_id, raised_by, assigned_to, status, resolution, issue_type, created_at, updated_at, closed_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 1, 3, 1, 'closed',
+        'Parcel delivered and released; recipient disputed late drop — verified from custody log.',
+        'other', '2026-11-29 04:49:20+03', '2026-11-29 22:49:20+03', '2026-11-29 22:49:20+03'),
+    (2, 1, 3, 3, NULL, 'open', NULL,
+        'other', '2026-11-29 18:49:20+03', '2026-11-29 22:49:20+03', NULL);
+
+-- Loyalty: one account for the sender, and the tier table behind it.
+INSERT INTO loyalty_tiers (id, sacco_id, tier, min_parcels, discount_pct, source, imported_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 'standard', 0,  0,   'manual', '2026-11-29 22:49:20+03'),
+    (2, 1, 'silver',   10, 5,   'manual', '2026-11-29 22:49:20+03'),
+    (3, 1, 'gold',     30, 10,  'manual', '2026-11-29 22:49:20+03');
+
+INSERT INTO loyalty_accounts (id, sacco_id, user_id, points, tier) OVERRIDING SYSTEM VALUE
+VALUES (1, 1, 3, 10, 'standard');
+
+-- Issue reports raised from the field — the "other" screen of the app.
+INSERT INTO issue_reports (id, sacco_id, user_id, category, subject, details, app_version, device, created_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 3, 'network', 'Sync never finishes at the depot',
+        'Three events stay pending since this morning.',
+        '1.0.0', 'android 14', '2026-11-30 13:57:14+03'),
+    (2, 1, 3, 'network', 'Sync never finishes at the depot',
+        'Three events stay pending since this morning. The depot counter has no network all day.',
+        NULL, NULL, '2026-11-30 14:16:27+03'),
+    (3, 1, 2, 'bug', 'In-transit form will not save',
+        'The vehicle field clears itself when the keyboard opens, so the event cannot be saved on the road.',
+        NULL, NULL, '2026-11-30 14:16:29+03'),
+    (4, 1, 4, 'data', 'Manifest shows a parcel that was already released',
+        'The load vehicle screen still lists UMO-20261125-0001 after it was released yesterday.',
+        NULL, NULL, '2026-11-30 14:16:30+03'),
+    (5, 1, 1, 'other', 'Rate card shows the old Kisumu fee',
+        'The medium parcel fee is 650 in the app but the notice board says 600.',
+        NULL, NULL, '2026-11-30 14:16:31+03');
+
+-- Registry import configuration ------------------------------------------
+-- Every reference domain is served from the registry files, and the last
+-- import is inside the stale window (24h), so the admin screens show
+-- "up to date" rather than "stale".
+INSERT INTO domain_config (sacco_id, domain, mode, stale_after_secs, last_import_at, last_source, updated_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 'depots',   'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03'),
+    (1, 'routes',   'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03'),
+    (1, 'vehicles', 'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03'),
+    (1, 'rates',    'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03'),
+    (1, 'crew',     'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03'),
+    (1, 'staff',    'file', 86400, '2026-11-30 14:51:41+03', 'file', '2026-11-30 14:51:41+03');
+
+-- Import reports ---------------------------------------------------------
+-- The audit trail of the registry imports that produced the reference data
+-- above: a dry run first, then the applied run, then a second pass that
+-- found nothing new, and finally a conflict that needs a human decision.
+--
+-- The sha256 values are the ones recorded when the demo registry was
+-- imported; a fresh import records the hash of the files as they are now.
+INSERT INTO import_reports (id, sacco_id, domain, source, file_name, file_sha256, outcome, counts, notes, actor_id, created_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (1,  1, 'depots',   'file', 'depots.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 0, "updated": 4, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:09+03'),
+    (2,  1, 'routes',   'file', 'routes.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 3, "updated": 1, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:09+03'),
+    (3,  1, 'vehicles', 'file', 'vehicles.csv', 'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 5, "updated": 1, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:09+03'),
+    (4,  1, 'rates',    'file', 'rates.csv',    'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 9, "updated": 3, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:09+03'),
+    (5,  1, 'crew',     'file', 'crew.csv',     'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 5, "updated": 3, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:09+03'),
+    (6,  1, 'staff',    'file', 'staff.csv',    'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'dry_run', '{"new": 5, "updated": 3, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:10+03'),
+    (7,  1, 'depots',   'file', 'depots.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 4, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:22+03'),
+    (8,  1, 'rates',    'file', 'rates.csv',    'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 9, "updated": 3, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:22+03'),
+    (9,  1, 'routes',   'file', 'routes.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 3, "updated": 1, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:32+03'),
+    (10, 1, 'vehicles', 'file', 'vehicles.csv', 'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 5, "updated": 1, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:44:32+03'),
+    (11, 1, 'depots',   'file', 'depots.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 0, "conflict": 0, "unchanged": 4}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (12, 1, 'routes',   'file', 'routes.csv',   'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 0, "conflict": 0, "unchanged": 4}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (13, 1, 'vehicles', 'file', 'vehicles.csv', 'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 6, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (14, 1, 'rates',    'file', 'rates.csv',    'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 0, "conflict": 0, "unchanged": 12}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (15, 1, 'crew',     'file', 'crew.csv',     'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 5, "updated": 3, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (16, 1, 'staff',    'file', 'staff.csv',    'bf754fa8e4a3ce056ac60a0f1f97a13debb68221e91a3ad989f3315f9916ca3b', 'applied', '{"new": 0, "updated": 8, "conflict": 0, "unchanged": 0}', NULL, 5, '2026-11-30 14:51:41+03'),
+    (17, 1, 'crew',     'file', 'crew.csv',     'acf01b0ed64e1dd5441f4a3b0f94bb1265ba75d72c061ee83319a5a1b287ff57', 'conflict',
+        '{"new": 0, "updated": 0, "conflict": 1, "unchanged": 0}',
+        '[{"key":"phone:+254700000002","existing":{"external_id":"CRE-001","id":"2","name":"Joseph Kimani","phone":"+254700000002","source":"file"},"incoming":{"depot_name":"","external_id":"CRE-009","name":"Joseph K. (duplicate record)","phone":"+254700000002","role":"vehicle_crew","vehicle_plate":"KDA 124B"},"reason":"same natural key, different external_id — needs human decision"}]',
+        5, '2026-11-30 14:52:19+03');
+
+-- Sequence alignment ----------------------------------------------------
+-- Every table's id is an identity column. Inserting an explicit id with
+-- OVERRIDING SYSTEM VALUE leaves the identity sequence exactly where it
+-- was, so the sequence would hand the next INSERT an id that is already
+-- taken — a duplicate-key crash on the first parcel or the first
+-- reference-data import.
+--
+-- This block walks every identity column in the schema and advances its
+-- sequence to the highest id actually present. It is generic on purpose: a
+-- fixture that seeds a new table with explicit ids needs no edit here, and
+-- a table the fixture leaves empty keeps its sequence untouched so its
+-- first row still gets id 1.
+DO $$
+DECLARE
+    col   record;
+    seq   text;
+    high  bigint;
+BEGIN
+    FOR col IN
+        SELECT c.table_name, c.column_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public'
+          AND c.is_identity = 'YES'
+          AND t.table_type = 'BASE TABLE'
+    LOOP
+        seq := pg_get_serial_sequence(format('public.%I', col.table_name), col.column_name);
+        IF seq IS NULL THEN
+            CONTINUE;
+        END IF;
+        EXECUTE format('SELECT max(%I) FROM public.%I', col.column_name, col.table_name) INTO high;
+        IF high IS NOT NULL THEN
+            PERFORM setval(seq, high, true);
+        END IF;
+    END LOOP;
+END $$;
+
+COMMIT;

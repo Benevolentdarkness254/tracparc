@@ -29,6 +29,13 @@ DEMO_DB       ?= tracparc_demo
 DEMO_API_PORT ?= 8081
 DEMO_WEB_PORT ?= 8082
 DEMO_LOG_DIR  ?= $(HOME)/.local/share/opencode/shell
+# Connections INTO the demo database. The owner role creates and migrates
+# it; the app role is what the API itself uses.
+DEMO_OWNER_URL ?= postgres://tracparc_owner@localhost:5432/$(DEMO_DB)?sslmode=disable
+DEMO_APP_URL   ?= postgres://tracparc_app:tracparc_app_dev@localhost:5432/$(DEMO_DB)?sslmode=disable
+# The demo fixture: the demo database is built from migrations + this file,
+# so a demo can be rebuilt from scratch on any machine (make db-demo-reset).
+DEMO_SEED ?= tests/fixtures/demo_seed.sql
 # The address the demo is reachable at. It is read at start time on purpose:
 # the web bundle bakes the API base URL in, so a hard-coded address goes stale
 # the moment the machine joins another network — and the app then reads as
@@ -36,7 +43,8 @@ DEMO_LOG_DIR  ?= $(HOME)/.local/share/opencode/shell
 LAN_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split($$4,a,"/"); print a[1]}')
 
 .PHONY: build test-unit test-integration test-system test-e2e test-all \
-        db-test-reset db-test-migrate demo-password demo-up demo-down \
+        db-test-reset db-test-migrate db-demo-reset db-demo-ensure \
+        demo-password demo-up demo-down demo-reset \
         start-test-server stop-test-server \
         docker-build docker-up docker-down docker-logs docker-reset docker-buildx
 
@@ -60,14 +68,50 @@ db-test-reset:
 db-test-migrate:
 	$(MIGRATE) -path $(MIGRATIONS) -database "$(TEST_OWNER_URL)" up
 
-# Give the demo accounts the shared password (phone + tracparc2026) on any
-# database. Applies to $(OWNER_URL) — the dev database — by default:
-#   make demo-password OWNER_URL=postgres://tracparc_owner@localhost:5432/tracparc
+# Give the demo accounts the shared password (phone + tracparc2026) on the
+# demo database — the one the demo stack actually runs against:
+#   make demo-password
+# Point it somewhere else with DEMO_OWNER_URL, e.g. the dev database:
+#   make demo-password DEMO_OWNER_URL=postgres://tracparc_owner@localhost:5432/tracparc
 # Re-running also refreshes the re-verification window, so a demo never
 # falls back to the one-time-code flow because the seed is old.
 demo-password:
 	@echo "Setting the shared demo password ($(DEMO_PASSWORD)) on the demo accounts..."
-	psql "$(OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
+	psql -w "$(DEMO_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
+
+# Rebuild the demo database from scratch: drop, create, migrate, seed.
+# This is what makes a demo reproducible: the schema comes from the
+# migrations and the data from the committed fixture, so the demo database
+# no longer depends on whatever happened to be lying around in it.
+db-demo-reset:
+	@echo "Resetting demo database $(DEMO_DB)..."
+	@psql -w "$(OWNER_URL)" -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$(DEMO_DB)' AND pid<>pg_backend_pid();" >/dev/null
+	@psql -w "$(OWNER_URL)" -c "DROP DATABASE IF EXISTS $(DEMO_DB);" >/dev/null
+	@psql -w "$(OWNER_URL)" -c "CREATE DATABASE $(DEMO_DB) OWNER tracparc_owner;" >/dev/null
+	$(MIGRATE) -path $(MIGRATIONS) -database "$(DEMO_OWNER_URL)" up
+	psql -w "$(DEMO_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_SEED)
+	psql -w "$(DEMO_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
+	@echo "demo database $(DEMO_DB) is ready"
+
+# Make sure the demo database is usable WITHOUT throwing data away: create
+# it if it is missing, migrate it if it is behind, seed it if it is empty,
+# and always refresh the demo password. This is what demo-up depends on, so
+# "make demo-up" works on a machine that has never run a demo before.
+db-demo-ensure:
+	@psql -w "$(OWNER_URL)" -c "SELECT 1" >/dev/null 2>&1 || { \
+		echo "PostgreSQL is not reachable at $(OWNER_URL)."; \
+		echo "Start it first (systemctl start postgresql, or 'docker compose up db'), then run this again."; \
+		exit 1; }
+	@psql -w "$(OWNER_URL)" -tAc "SELECT 1 FROM pg_database WHERE datname='$(DEMO_DB)'" | grep -q 1 || { \
+		echo "Creating demo database $(DEMO_DB)..."; \
+		psql -w "$(OWNER_URL)" -c "CREATE DATABASE $(DEMO_DB) OWNER tracparc_owner;" >/dev/null; }
+	$(MIGRATE) -path $(MIGRATIONS) -database "$(DEMO_OWNER_URL)" up
+	@seeded=$$(psql -w "$(DEMO_OWNER_URL)" -tAc "SELECT count(*) FROM users"); \
+	if [ "$$seeded" = "0" ]; then \
+		echo "Seeding the demo database ($(DEMO_SEED))..."; \
+		psql -w "$(DEMO_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_SEED); \
+	fi
+	@psql -w "$(DEMO_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS) >/dev/null
 
 # Start the demo: the API against the demo database, and the web client
 # pointed at this machine's CURRENT LAN address.
@@ -75,11 +119,15 @@ demo-password:
 # Both are detached so the target returns and the stack survives the shell
 # that started it — a demo server killed with the terminal is a demo server
 # that dies mid-presentation.
-demo-up:
+#
+# The demo database is prepared first (db-demo-ensure): created, migrated
+# and seeded if it is missing or empty, so this target works on a machine
+# that has never run a demo before. Existing demo data is kept.
+demo-up: db-demo-ensure
 	@mkdir -p $(DEMO_LOG_DIR)
 	@echo "Starting the API on :$(DEMO_API_PORT) (database $(DEMO_DB))..."
 	cd server && setsid nohup env \
-		TRACPARC_DATABASE_URL="postgres://tracparc_app:tracparc_app_dev@localhost:5432/$(DEMO_DB)?sslmode=disable" \
+		TRACPARC_DATABASE_URL="$(DEMO_APP_URL)" \
 		TRACPARC_HTTP_ADDR=":$(DEMO_API_PORT)" \
 		TRACPARC_DEV_AUTH=false \
 		TRACPARC_EXPOSE_OTP=true \
@@ -98,6 +146,9 @@ demo-up:
 	@echo "Web  : http://$(LAN_IP):$(DEMO_WEB_PORT)"
 	@echo "Admin: +254700000006 / $(DEMO_PASSWORD)   (tech_admin)"
 	@echo "Logs : $(DEMO_LOG_DIR)/demo-api.log · demo-web.log"
+
+# A demo from a clean slate: rebuild the database, then start the stack.
+demo-reset: db-demo-reset demo-up
 
 # Stop the demo by killing whoever holds the ports. Killing the exact
 # listener (not a pattern over the process table) matters: a broad match
