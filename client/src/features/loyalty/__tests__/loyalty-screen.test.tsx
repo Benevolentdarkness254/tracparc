@@ -63,7 +63,8 @@ it('renders points, tier, discount, progress and the points ledger', async () =>
 });
 
 it('shows an empty ledger state when there are no entries', async () => {
-  mockedGetMyLoyalty.mockResolvedValue({ ...loyaltyPayload, entries: [] });
+  // A server that serialises a nil slice as null must not crash the screen.
+  mockedGetMyLoyalty.mockResolvedValue({ ...loyaltyPayload, entries: null });
   const view = await renderWithProviders(<LoyaltyScreen />);
   await waitFor(() => expect(view.getByTestId('loyalty-ledger-empty')).toBeTruthy());
 });

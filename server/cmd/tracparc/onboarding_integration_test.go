@@ -203,6 +203,94 @@ func TestIntegration_SignupVerify(t *testing.T) {
 	}
 }
 
+// The authenticated map is a caller-scope read (D17): a customer's token has
+// no SACCO claim, so it must be resolved across their memberships, while a
+// staff token reads its own tenant. This is the regression test for the
+// customer-side 404 that made the logged-in map disappear.
+func TestIntegration_AuthenticatedTrackingFollowsScope(t *testing.T) {
+	h := newOnboardingRouter(t)
+	phone := freshPhone()
+	signup := signupCustomer(t, h, phone, "Map Customer", 1)
+
+	register := func(routeID, saccoID int64) string {
+		t.Helper()
+		code, body := doJSON(t, h, http.MethodPost, "/v1/parcels", map[string]any{
+			"route_id":        routeID,
+			"sender_name":     "Map Customer",
+			"sender_phone":    phone,
+			"recipient_name":  "Receiver",
+			"recipient_phone": "+254733000333",
+			"sacco_id":        saccoID,
+		}, bearer(signup))
+		if code != http.StatusCreated {
+			t.Fatalf("register parcel = %d %v", code, body)
+		}
+		parcelCode, _ := body["code"].(string)
+		if parcelCode == "" {
+			t.Fatalf("register returned no code: %v", body)
+		}
+		return parcelCode
+	}
+
+	// The customer's first SACCO and, after a transaction auto-join, their
+	// second one both resolve through the network token.
+	first := register(1, 1)
+	second := register(2, 2)
+	for _, parcelCode := range []string{first, second} {
+		code, body := doJSON(t, h, http.MethodGet,
+			"/v1/parcels/"+parcelCode+"/tracking", nil, bearer(signup))
+		if code != http.StatusOK {
+			t.Fatalf("customer tracking %s = %d %v", parcelCode, code, body)
+		}
+		tracking, _ := body["tracking"].(map[string]any)
+		if tracking == nil {
+			t.Fatalf("customer tracking payload = %v", body)
+		}
+	}
+
+	// Tenant staff keep their one-SACCO read: the same parcel is visible to
+	// the depot handler and the crew member of that SACCO.
+	dev := newTestRouter()
+	for _, headers := range []map[string]string{opsHeaders(), crewHeaders()} {
+		code, body := doJSON(t, dev, http.MethodGet,
+			"/v1/parcels/"+first+"/tracking", nil, headers)
+		if code != http.StatusOK {
+			t.Fatalf("staff tracking = %d %v", code, body)
+		}
+	}
+
+	// An unknown code is 404, not an empty map.
+	code, body := doJSON(t, dev, http.MethodGet,
+		"/v1/parcels/TP-NOPE/tracking", nil, opsHeaders())
+	if code != http.StatusNotFound {
+		t.Fatalf("unknown parcel tracking = %d %v, want 404", code, body)
+	}
+}
+
+func TestIntegration_MyLoyaltyEmptyLedgerIsArray(t *testing.T) {
+	h := newOnboardingRouter(t)
+	phone := freshPhone()
+	signup := signupCustomer(t, h, phone, "No Points Yet", 1)
+
+	code, body := doJSON(t, h, http.MethodGet, "/v1/my/loyalty", nil, bearer(signup))
+	if code != http.StatusOK {
+		t.Fatalf("my loyalty = %d %v", code, body)
+	}
+	entries, ok := body["entries"].([]any)
+	if !ok || len(entries) != 0 {
+		t.Fatalf("entries = %#v, want an empty JSON array", body["entries"])
+	}
+	accounts, _ := body["accounts"].([]any)
+	if len(accounts) != 1 {
+		t.Fatalf("accounts = %#v, want one", body["accounts"])
+	}
+	account, _ := accounts[0].(map[string]any)
+	accountEntries, ok := account["entries"].([]any)
+	if !ok || len(accountEntries) != 0 {
+		t.Fatalf("account entries = %#v, want an empty JSON array", account["entries"])
+	}
+}
+
 // The two OTP purposes do not cross: a sign-in code cannot create an account.
 func TestIntegration_SignupRejectsSigninCode(t *testing.T) {
 	h := newOnboardingRouter(t)

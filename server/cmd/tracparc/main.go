@@ -1459,18 +1459,19 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// buildTracking reads the staff-side tracking row (tenant-scoped).
-func buildTracking(ctx context.Context, pool *db.Pool, saccoID int64, code string) (gin.H, error) {
+// readTracking reads the staff-side tracking row inside an existing tenant
+// transaction. The caller decides which tenant(s) to walk; keeping the query
+// here means a network customer's map uses exactly the same tenant-scoped
+// projection as a depot handler's, never a cross-tenant shortcut.
+func readTracking(ctx context.Context, tx db.Tx, code string) (gin.H, error) {
 	var r trackRow
-	err := db.WithTx(ctx, pool, saccoID, func(tx db.Tx) error {
-		return tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
                         SELECT origin, destination, stages, own_handoff,
                                vehicle_id, vehicle_handoff,
                                gps_lat, gps_lon, gps_recorded_at
                         FROM parcel_milestones WHERE code = $1`, code).
-			Scan(&r.origin, &r.destination, &r.stages, &r.ownHandoff,
-				&r.vehicleID, &r.vehHandoff, &r.gpsLat, &r.gpsLon, &r.gpsAt)
-	})
+		Scan(&r.origin, &r.destination, &r.stages, &r.ownHandoff,
+			&r.vehicleID, &r.vehHandoff, &r.gpsLat, &r.gpsLon, &r.gpsAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errParcelNotMine
 	}
@@ -1480,18 +1481,51 @@ func buildTracking(ctx context.Context, pool *db.Pool, saccoID int64, code strin
 	return trackingFromRow(code, r), nil
 }
 
-// getTracking: the staff view. Same safe payload as the public one —
-// position data never carries actor_id.
+// buildTracking reads one tenant's tracking row directly. Kept for callers
+// that already know the SACCO; the HTTP handler uses the caller-scope walk.
+func buildTracking(ctx context.Context, pool *db.Pool, saccoID int64, code string) (gin.H, error) {
+	var out gin.H
+	err := db.WithTx(ctx, pool, saccoID, func(tx db.Tx) error {
+		var err error
+		out, err = readTracking(ctx, tx, code)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// getTracking: the signed-in view. A tenant session reads its own SACCO; a
+// network customer has no SACCO claim (D17), so the same read runs once per
+// SACCO they belong to until the parcel is found. This is what makes the map
+// work for a customer who sent through one SACCO and receives through
+// another — a direct id.SACCOID read is 0 for every customer token.
 func getTracking(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
-		out, err := buildTracking(c.Request.Context(), pool, id.SACCOID, c.Param("code"))
+		code := c.Param("code")
+		var out gin.H
+		err := forEachCallerSacco(c.Request.Context(), pool, id, func(tx db.Tx, _ int64) error {
+			if out != nil {
+				return nil // already answered by an earlier SACCO
+			}
+			row, err := readTracking(c.Request.Context(), tx, code)
+			if errors.Is(err, errParcelNotMine) {
+				return nil // not in this SACCO; try the next one
+			}
+			if err != nil {
+				return err
+			}
+			out = row
+			return nil
+		})
 		switch {
-		case errors.Is(err, errParcelNotMine):
-			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 		case err != nil:
-			slog.Error("tracking", "code", c.Param("code"), "err", err)
+			slog.Error("tracking", "code", code, "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		case out == nil:
+			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 		default:
 			c.JSON(http.StatusOK, out)
 		}
@@ -2449,7 +2483,13 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			acc := loyaltyAccountView{SACCOID: saccoID, Delivered: delivered}
+			acc := loyaltyAccountView{
+				SACCOID:   saccoID,
+				Delivered: delivered,
+				// A nil slice marshals as JSON null; the client contract is
+				// `entries: []` (an empty ledger is a normal state).
+				Entries: make([]gin.H, 0, 8),
+			}
 			if err := tx.QueryRow(ctx,
 				`SELECT name FROM saccos WHERE id = $1`, saccoID).Scan(&acc.SACCOName); err != nil {
 				return err

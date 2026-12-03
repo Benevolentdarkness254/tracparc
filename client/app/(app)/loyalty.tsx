@@ -21,6 +21,10 @@ import type { LoyaltyEntry } from '../../src/lib/api/endpoints';
 export default function LoyaltyScreen() {
   const { colors } = useTheme();
   const { data, isLoading, isError, refetch } = useLoyalty();
+  // The server contract is an array, but a ledger with no rows used to be
+  // serialised as null; treating it as empty keeps the screen from crashing
+  // on that boundary (and on any older API build).
+  const entries = data?.entries ?? [];
 
   const renderRow = ({ item, index }: { item: LoyaltyEntry; index: number }) => {
     const signed = `${item.delta > 0 ? '+' : ''}${item.delta}`;
@@ -97,7 +101,7 @@ export default function LoyaltyScreen() {
               testID="loyalty-progress"
             />
           ) : null}
-          {data.entries.length === 0 ? (
+          {entries.length === 0 ? (
             <EmptyState
               title="No points activity yet"
               message="Points from delivered parcels will appear here."
@@ -105,7 +109,7 @@ export default function LoyaltyScreen() {
             />
           ) : (
             <FlashList
-              data={data.entries}
+              data={entries}
               renderItem={renderRow}
               keyExtractor={(item, index) => `${item.created_at}-${index}`}
               style={styles.list}

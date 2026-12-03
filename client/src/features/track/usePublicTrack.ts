@@ -17,5 +17,10 @@ export function usePublicTracking(code: string) {
     queryFn: () => endpoints.trackDetail(code),
     enabled: code.length > 0,
     retry: 1,
+    // The map is a live view: the crew posts GPS fixes every sync cycle, so
+    // the public tracking page must re-read the latest one instead of keeping
+    // the position it happened to load with. React Query stops the interval
+    // when the screen unmounts.
+    refetchInterval: 15_000,
   });
 }

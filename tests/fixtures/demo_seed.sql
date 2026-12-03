@@ -146,7 +146,11 @@ VALUES
     (1, 1, 'UMO-20261125-0001', 1, 'Grace Wanjiru', '+254700000004', 'John Mwangi',  '+254711100001', '2026-11-29 22:49:20+03'),
     (2, 1, 'UMO-20261127-0002', 1, 'Grace Wanjiru', '+254700000004', 'Susan Atieno', '+254711100002', '2026-11-29 22:49:20+03'),
     (3, 1, 'UMO-20261129-0003', 1, 'Brian Ouma',   '+254722300003', 'Faith Achieng', '+254700000005', '2026-11-29 22:49:20+03'),
-    (4, 1, 'UMO-20261129-0004', 1, 'Brian Ouma',   '+254722300003', 'Ali Hassan',   '+254711100004', '2026-11-29 22:49:20+03');
+    (4, 1, 'UMO-20261129-0004', 1, 'Brian Ouma',   '+254722300003', 'Ali Hassan',   '+254711100004', '2026-11-29 22:49:20+03'),
+    -- Parcel 5 is Grace's active consignment, so the CUSTOMER account also
+    -- has a parcel whose map has a live vehicle fix (parcel 3 belongs to
+    -- staff). It is on the road with vehicle 1.
+    (5, 1, 'UMO-20261203-0005', 1, 'Grace Wanjiru', '+254700000004', 'Daniel Kiprop', '+254711100005', '2026-12-03 08:00:00+03');
 
 -- Custody events ---------------------------------------------------------
 -- THE event log: append-only, and the only place a parcel's status comes
@@ -187,7 +191,13 @@ VALUES
     (21, '00000006-0000-4000-8000-000000000006', 1, 4, 'price_confirmed',  3, '2026-11-29 21:49:20+03', '2026-11-29 22:49:20+03', '{"fee": 450}'),
     -- Parcel 3 left Nairobi on the assigned vehicle (the newest event:
     -- the one the tracking screen reads).
-    (22, '35a18a66-3ff5-4bf6-a440-9e20404a9ec0', 1, 3, 'dispatched',       4, '2026-11-30 13:31:45+03', '2026-11-30 13:31:45+03', '{"depot": "Nairobi", "vehicle_id": 1}');
+    (22, '35a18a66-3ff5-4bf6-a440-9e20404a9ec0', 1, 3, 'dispatched',       4, '2026-11-30 13:31:45+03', '2026-11-30 13:31:45+03', '{"depot": "Nairobi", "vehicle_id": 1}'),
+    -- Parcel 5 — the customer's active parcel, dispatched on vehicle 1.
+    (23, '00000007-0000-4000-8000-000000000007', 1, 5, 'registered',       3, '2026-12-03 08:00:00+03', '2026-12-03 08:00:00+03', '{"source": "demo"}'),
+    (24, '00000008-0000-4000-8000-000000000008', 1, 5, 'price_confirmed',  1, '2026-12-03 08:05:00+03', '2026-12-03 08:05:00+03', '{"fee": 650}'),
+    (25, '00000009-0000-4000-8000-000000000009', 1, 5, 'payment_confirmed',1, '2026-12-03 08:06:00+03', '2026-12-03 08:06:00+03', '{"fee": 650}'),
+    (26, '0000000a-0000-4000-8000-00000000000a', 1, 5, 'id_issued',        1, '2026-12-03 08:07:00+03', '2026-12-03 08:07:00+03', '{"code": "UMO-20261203-0005"}'),
+    (27, '0000000b-0000-4000-8000-00000000000b', 1, 5, 'dispatched',       2, '2026-12-03 08:10:00+03', '2026-12-03 08:10:00+03', '{"depot": "Nairobi", "vehicle_id": 1}');
 
 -- Operations -------------------------------------------------------------
 -- A closed complaint on the delivered parcel and an open one on the parcel
@@ -271,6 +281,14 @@ VALUES
         '{"new": 0, "updated": 0, "conflict": 1, "unchanged": 0}',
         '[{"key":"phone:+254700000002","existing":{"external_id":"CRE-001","id":"2","name":"Joseph Kimani","phone":"+254700000002","source":"file"},"incoming":{"depot_name":"","external_id":"CRE-009","name":"Joseph K. (duplicate record)","phone":"+254700000002","role":"vehicle_crew","vehicle_plate":"KDA 124B"},"reason":"same natural key, different external_id — needs human decision"}]',
         5, '2026-11-30 14:52:19+03');
+
+-- A demo GPS fix ----------------------------------------------------------
+-- vehicle_positions is empty in a fresh demo, and ParcelMap deliberately
+-- renders its "no position" placeholder until the API returns a fix. Give
+-- vehicle 1 (KDA 123A) one fix so the tracking page has a map to show; a
+-- real crew device supplies these through POST /v1/positions.
+INSERT INTO vehicle_positions (sacco_id, vehicle_id, lat, lon, recorded_at)
+VALUES (1, 1, -0.303099, 36.080025, now());
 
 -- Sequence alignment ----------------------------------------------------
 -- Every table's id is an identity column. Inserting an explicit id with

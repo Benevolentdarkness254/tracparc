@@ -5,7 +5,7 @@
 // react-native-web does not provide, so importing the package on the web
 // crashes the app at load with
 // "_reactNativeWebDistIndex.codegenNativeComponent is not a function".
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 
@@ -32,8 +32,26 @@ export function ParcelCanvas({
   testID,
   markerTestID,
 }: ParcelCanvasProps) {
+  const mapRef = useRef<MapView>(null);
+
+  // The marker moves as new fixes arrive, so the viewport must follow it.
+  // initialRegion alone only frames the FIRST fix: after a few polls the
+  // vehicle can drive out of the visible map while the marker is still there.
+  useEffect(() => {
+    mapRef.current?.animateToRegion(
+      {
+        latitude,
+        longitude,
+        latitudeDelta: REGION_DELTA,
+        longitudeDelta: REGION_DELTA,
+      },
+      400,
+    );
+  }, [latitude, longitude]);
+
   return (
     <MapView
+      ref={mapRef}
       style={StyleSheet.absoluteFill}
       initialRegion={{
         latitude,

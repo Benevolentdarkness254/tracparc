@@ -90,13 +90,14 @@ export function visitor() {
 export async function press(view: { getByTestId: (id: string) => any }, testID: string) {
   const element = view.getByTestId(testID);
   // @expo/ui's native adapter exposes the button callback as `onButtonPress`;
-  // react-native elements use `onPress` and go through fireEvent.
+  // react-native elements use `onPress`. Awaiting the handler's return value
+  // lets the screen's async state updates finish inside the test.
   if (typeof element?.props?.onButtonPress === 'function') {
-    element.props.onButtonPress();
+    await element.props.onButtonPress();
   } else if (typeof element?.props?.onClick === 'function') {
-    element.props.onClick();
+    await element.props.onClick();
   } else {
-    fireEvent.press(element);
+    await fireEvent.press(element);
   }
 }
 

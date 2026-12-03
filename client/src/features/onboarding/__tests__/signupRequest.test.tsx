@@ -2,7 +2,7 @@ import '../testHarness';
 // D18: step 1 requests a code with purpose 'signup' for the SACCO the
 // visitor picked, and carries the phone/name to the verification screen.
 import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import SignupScreen from '../../../../app/(auth)/signup';
 import { renderWithProviders } from '../../../test/render';
 import {
@@ -32,4 +32,7 @@ it('requests a signup-purpose code for the chosen SACCO', async () => {
   // expo-router's push takes { pathname, params } (or a string); accept both.
   expect(JSON.stringify(mockPush.mock.calls[0][0])).toContain('/signup-verify');
   expect(JSON.stringify(mockPush.mock.calls[0][0])).toContain('+254700000004');
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 });
