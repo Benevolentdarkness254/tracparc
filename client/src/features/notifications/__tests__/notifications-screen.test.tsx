@@ -1,5 +1,4 @@
-// Packet S08 test — read-screen pattern (jest.mock endpoints + RNTL), NO MSW.
-// Clone of exemplar A / S07 adapted to the notifications inbox.
+// Notifications inbox test: rows, parcel navigation, empty/error and paging.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import NotificationsScreen from '../../../../app/(app)/notifications';

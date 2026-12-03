@@ -1,14 +1,5 @@
-// The GPS producer — the one link that was missing from the tracking chain.
-//
-// Everything downstream of a fix already exists: the local queue
-// (gps_outbox.captureGps), the flush (syncService → POST /v1/positions), the
-// server's append-only vehicle_positions table and the map that draws it.
-// What did not exist was the step that takes the phone's location and queues
-// it, so the tracking map could only ever show the depot milestones.
-//
-// A fix belongs to the vehicle the crew member is ROSTERED on (ANCHOR D12),
-// so the vehicle id comes from the server (GET /v1/vehicle/parcels), never
-// from the device: a phone must not be able to claim a truck.
+// GPS producer. A fix belongs to the vehicle the crew member is ROSTERED on
+// (ANCHOR D12), so the vehicle id comes from the server, never the device.
 import { useCallback, useState } from 'react';
 import * as Location from 'expo-location';
 import { captureGps } from '../../../gps_outbox';
@@ -45,8 +36,7 @@ export function useVehiclePosition(vehicleId: number | null | undefined) {
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      // Queued locally first: a fix taken on the road must survive a dead
-      // signal. Losing one only delays the map — it is telemetry, not
+      // Queued locally first so a fix survives a dead signal; telemetry, not
       // evidence (the custody log is the evidence).
       captureGps(getDb(), {
         vehicleId,

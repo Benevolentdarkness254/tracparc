@@ -1,5 +1,6 @@
 //go:build integration
 
+// Demo password login: every seeded account signs in with one shared credential.
 package main
 
 import (
@@ -12,17 +13,12 @@ import (
 	"tracparc/server/internal/config"
 )
 
-// The everyday sign-in (ANCHOR §17 D10) must work for the demo accounts with
-// the shared password. A demo should not depend on reading a one-time code
-// out of a server log while presenting, so the demo accounts carry one shared
-// credential — seeded by tests/fixtures/demo_password.sql, which the
-// `make db-test-reset` target applies.
-//
-// If this test fails with 401 on a freshly reset database, the credential file
-// was not applied; run `make db-test-reset` (or `make demo-password`).
+// Seeded by tests/fixtures/demo_password.sql via `make db-test-reset`; if these
+// fail with 401, reapply it.
 const demoPassword = "tracparc2026"
 
 func TestIntegration_DemoPasswordLogin(t *testing.T) {
+	// The access token is signed with the env secret, not the router config.
 	// The access token is signed with the env secret, not the router config.
 	t.Setenv("TRACPARC_JWT_SECRET", "integration-secret")
 	h := newLoginRouter()
@@ -56,8 +52,6 @@ func TestIntegration_DemoPasswordLogin(t *testing.T) {
 	}
 }
 
-// A wrong password must be refused without telling the caller which half was
-// wrong — the demo credential is only a convenience, never a hole.
 func TestIntegration_DemoPasswordLoginRejectsWrongPassword(t *testing.T) {
 	t.Setenv("TRACPARC_JWT_SECRET", "integration-secret")
 	h := newLoginRouter()
@@ -72,10 +66,8 @@ func TestIntegration_DemoPasswordLoginRejectsWrongPassword(t *testing.T) {
 	}
 }
 
-// newLoginRouter builds the real router with the re-verification window set
-// the way config.Load() sets it in production (30 days). The shared test
-// router leaves it at zero, which would make every password login demand a
-// fresh one-time code — the very fallback this demo credential removes.
+// newLoginRouter sets ReauthMaxAgeDays as config.Load does; at zero every
+// password login would demand a fresh code — the fallback this credential removes.
 func newLoginRouter() http.Handler {
 	return NewRouter(config.Config{
 		DevAuth:          true,
@@ -85,9 +77,8 @@ func newLoginRouter() http.Handler {
 	}, testPool)
 }
 
-// jwtRole reads the role claim out of an access token. The token is not
-// verified here — the test asserts who the server decided the caller is, so
-// it decodes the payload rather than re-implementing signature checks.
+// jwtRole decodes the role claim without verifying the signature: the server's
+// decision is what the test asserts.
 func jwtRole(t *testing.T, token string) string {
 	t.Helper()
 	parts := strings.Split(token, ".")

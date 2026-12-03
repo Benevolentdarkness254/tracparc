@@ -1,9 +1,5 @@
-// Manual jest mock for react-native-maps.
-//
-// The real MapView is a native view with no JS fallback, so under jest it
-// renders a plain View that keeps the same testIDs the map component sets.
-// Keeping the mock in one place means every screen that draws a map asserts
-// on the same markers.
+// Manual jest mock for react-native-maps: the native MapView has no JS fallback, so under jest
+// it renders a plain View with the same testIDs, in one place for every screen that draws a map.
 import React from 'react';
 import { View } from 'react-native';
 

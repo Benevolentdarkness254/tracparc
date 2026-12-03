@@ -1,6 +1,4 @@
-// Notifications inbox hook — TanStack useInfiniteQuery over the cursor-paginated
-// GET /v1/my/notifications route. Alerts are generated server-side from the
-// custody log; there is no custody/outbox involvement here.
+// Cursor-paginated notification inbox; alerts are generated from the custody log.
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 

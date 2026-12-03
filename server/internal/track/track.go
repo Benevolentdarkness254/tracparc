@@ -1,8 +1,5 @@
-// Package track answers "where is the parcel?" with two redundant
-// paradigms: milestone tracking (the route ladder plus the handoff log —
-// evidence-grade, works offline) and GPS tracking (the vehicle's latest
-// fix — live, best-effort). Either alone is enough; the answer says which
-// one is speaking.
+// Package track answers "where is the parcel?" with two redundant paradigms:
+// milestone tracking (offline, evidence-grade) and GPS (live, best-effort).
 package track
 
 import "time"
@@ -18,7 +15,7 @@ type Position struct {
 type State struct {
 	Milestones  []string  `json:"milestones"`
 	Index       int       `json:"index"` // -1: nothing reached yet
-	Label       string    `json:"label"` // ladder[Index]
+	Label       string    `json:"label"`
 	LastHandoff string    `json:"last_handoff_depot,omitempty"`
 	VehicleID   int64     `json:"vehicle_id,omitempty"`
 	GPS         *Position `json:"gps,omitempty"`
@@ -37,8 +34,7 @@ func Milestones(origin, destination string, stages []string) []string {
 	return append(out, destination)
 }
 
-// IndexOf finds a depot on the ladder; -1 when it is not on this route
-// (or empty). Unknown depots are loud: they simply do not advance anyone.
+// IndexOf finds a depot on the ladder; -1 when it is not on this route.
 func IndexOf(ladder []string, depot string) int {
 	if depot == "" {
 		return -1
@@ -51,9 +47,8 @@ func IndexOf(ladder []string, depot string) int {
 	return -1
 }
 
-// Locate merges the paradigms. The milestone is the FURTHEST handoff of
-// either the parcel itself or the vehicle it rides on: the manifest
-// advances every parcel aboard when any one of them is handed over.
+// Locate merges the paradigms: the milestone is the furthest handoff of either
+// the parcel or its vehicle, since a handoff advances every parcel aboard.
 func Locate(ladder []string, ownHandoff, vehicleHandoff string,
 	vehicleID int64, gps *Position, now time.Time) State {
 

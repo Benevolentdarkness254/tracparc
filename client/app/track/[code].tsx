@@ -1,6 +1,5 @@
-// PUBLIC tracking page — reachable without a session (SMS deep-link target).
-// Deliberately shows only the server's stripped projection: no actor, phone or
-// name. The location panel uses the derived manifest/GPS state.
+// Public tracking page (no session, SMS deep-link target): only the server's
+// stripped projection — no actor, phone or name.
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';

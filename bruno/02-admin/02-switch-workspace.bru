@@ -1,0 +1,59 @@
+meta {
+  name: Switch workspace (D22)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/auth/switch-workspace
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  { "workspace": "{{workspaceSaccoId}}" }
+}
+
+tests {
+  test("200 — the session now names the chosen SACCO", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b).to.have.property("access_token");
+    expect(b.scope).to.equal("platform");
+    expect(String(b.sacco_id)).to.equal(String(bru.getEnvVar("workspaceSaccoId")));
+    bru.setEnvVar("access_token", b.access_token);
+  });
+}
+
+docs {
+  D22 (ANCHOR §17): this is how the platform admin reaches a SACCO's registry
+  (D21). The session MOVES: the response carries a new access token naming the
+  chosen SACCO as the working tenant, and every tenant-scoped endpoint —
+  registry state, routes, branding, imports, tickets, CRM — follows.
+
+  The choice is stored per person (migration 000017), so it survives token
+  refresh and the next sign-in instead of reverting to the first SACCO. It is
+  honoured only while it is still valid: platform staff status, or an active
+  membership in that SACCO.
+
+  Authorisation: TracPrac staff may switch into ANY existing SACCO or
+  "platform"; a SACCO member only into a SACCO where they hold an active
+  membership — otherwise 403 {"error":"you do not belong to that SACCO"}. An
+  unknown SACCO answers 404.
+
+  In Dev-Headers / Proof mode the dev headers carry the PLATFORM identity
+  (platformUserId 5 — Moses — and platformRole tech_admin), so the request is
+  authorised; the tenant still comes from X-Sacco-Id, because a dev-header
+  session IS that header. In JWT mode the access token must belong to a
+  tech_admin session, exactly like the onboarding request above it.
+
+  The test stores the new access token in `access_token`, so the requests after
+  it run in the new workspace (JWT mode only — dev headers override it).
+}

@@ -1,12 +1,6 @@
-// Parcels — one tab, two audiences (ANCHOR §8).
-//
-//   • sender / recipient — "My parcels": the parcels they sent or receive,
-//     plus the registration form. A customer is often BOTH sides of the
-//     courier (they send one parcel and receive another), so the list is
-//     split into "Sent" and "To me" — the server matches on either phone.
-//   • depot handler / vehicle crew — the staff list: the depot counter queue
-//     or the crew's on-board load. A crew member never creates a parcel and
-//     never browses the network's parcels.
+// Parcels — one tab, two audiences (ANCHOR §8): a customer's "My parcels" (split
+// into Sent and To me, since they are often both sides of the courier), or the
+// staff list — the depot counter queue or the crew's on-board load.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -67,8 +61,6 @@ function MyParcels() {
         <Text testID={`my-parcel-code-${index}`} style={[type.labelMd, { color: colors.onSurface }]}>
           {item.code}
         </Text>
-        {/* The counterpart names the group: a customer who is both sender and
-            recipient reads "Sent to Njeri" here and "From Otieno" there. */}
         <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
           {item.my_role === 'sender'
             ? item.other_name

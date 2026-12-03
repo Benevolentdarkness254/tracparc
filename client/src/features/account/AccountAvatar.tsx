@@ -1,10 +1,4 @@
-// AccountAvatar — the avatar wired to the session.
-//
-// It reads the session (the token carries the id, the SACCO and the role) and
-// the profile (the name and the phone), and opens the account screen: who you
-// are, signing out, and reporting a technical issue. It is rendered on every
-// screen that has an app bar, so the account is one tap away everywhere
-// instead of only on the home screen.
+// Session-wired avatar: opens the account screen (sign out, report an issue).
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { Avatar } from '../../components/Avatar';
@@ -20,7 +14,6 @@ export function AccountAvatar({
 }) {
   const router = useRouter();
   const identity = useAuthStore((s) => s.identity);
-  // No session → no profile request (the sign-in screens have no avatar).
   const profile = useProfile(Boolean(identity));
 
   if (!identity) return null;

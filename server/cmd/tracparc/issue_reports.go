@@ -1,17 +1,7 @@
 package main
 
-// The account area and the technical issue queue.
-//
-// A signed-in user sees their own details (the avatar and the account screen)
-// and can tell the technical team that something is wrong: the app is broken,
-// sync will not complete, or the data on screen is not the data the server
-// holds.
-//
-// An issue report is NOT a custody record. It never enters the parcel event
-// log, so it cannot move a parcel's derived status — it is a separate
-// append-only log, tenant-scoped like every other operational table. The
-// report names a person, never a contact address: the reporter's phone is
-// not copied into the row.
+// The account area and the technical issue queue. An issue report is never a
+// custody record: it is a separate append-only, tenant-scoped log.
 
 import (
 	"errors"
@@ -27,35 +17,25 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// Limits on what a report may carry. The subject is a headline and the
-// details are a description; a report longer than this is not a bug report,
-// it is a file upload, and there is nowhere to put one.
+// Report length caps; a longer report is a file upload, not a bug report.
 const (
 	maxIssueSubjectLen = 200
 	maxIssueDetailsLen = 4000
 )
 
-// myProfileResponse is the caller's own account details. The client draws
-// the avatar and names who is signed in from this.
+// myProfileResponse is the caller's own account details.
 type myProfileResponse struct {
 	UserID  int64  `json:"user_id"`
 	Name    string `json:"name"`
 	Phone   string `json:"phone"`
 	Role    string `json:"role"`
 	SACCOID int64  `json:"sacco_id"`
-	// Scope tells the client which world this session acts in (D17): the
-	// account area needs it to render the right navigation — a customer
-	// gets the network view, SACCO staff the tenant view, TracPrac staff
-	// the platform switcher.
+	// Scope tells the client which world this session acts in (D17).
 	Scope string `json:"scope"`
 }
 
-// myProfile returns the caller's own account details.
-//
-// Any authenticated role may ask: this is the account area, not a staff
-// view. The role comes from the identity (the session's claim) rather than a
-// second read of the user row — it is the same fact the authorization checks
-// already used.
+// myProfile returns the caller's own account details; any authenticated role
+// may ask.
 func myProfile(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -66,10 +46,8 @@ func myProfile(pool *db.Pool) gin.HandlerFunc {
 			Scope:   id.Scope,
 		}
 		ctx := c.Request.Context()
-		// users is tenant-scoped under RLS, so the read runs inside the
-		// caller's tenant transaction. A customer belongs to several
-		// SACCOs and their own row shows at each of them, so the walk
-		// stops at the first one that does.
+		// users is tenant-scoped under RLS, so the read runs inside the tenant
+		// transaction; a customer's row shows at each of their SACCOs.
 		found := false
 		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, _ int64) error {
 			var userID int64
@@ -102,7 +80,6 @@ func myProfile(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// issueReportRequest is what the report form sends.
 type issueReportRequest struct {
 	Category   string `json:"category"`
 	Subject    string `json:"subject"`
@@ -111,21 +88,14 @@ type issueReportRequest struct {
 	Device     string `json:"device"`
 }
 
-// issueReportCreated is the acknowledgement: enough for the client to show
-// "we have it" and to file the report under its own id.
+// issueReportCreated is the acknowledgement carrying the new report's id.
 type issueReportCreated struct {
 	ID        int64     `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// postIssueReport records a technical problem.
-//
-// Any authenticated role may file one: the person who hit the bug is the
-// person who knows what happened, and refusing a customer's report because
-// they are a customer would throw away the most useful signal the app has.
-//
-// The report is append-only — there is no update and no delete — and it
-// never touches the custody log.
+// postIssueReport records a technical problem. Any authenticated role may file
+// one; the report is append-only and never touches the custody log.
 func postIssueReport(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -134,8 +104,7 @@ func postIssueReport(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
-		// The category is a closed set: the technical team triages by it,
-		// so a free-text category would be a category nobody triages.
+		// The category is a closed set because the technical team triages by it.
 		category := strings.TrimSpace(req.Category)
 		switch category {
 		case "bug", "network", "data", "other":
@@ -161,15 +130,13 @@ func postIssueReport(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "details must be at most 4000 characters"})
 			return
 		}
-		// The app version and the device are context for the triage, not the
-		// report: both are optional, and "not said" is stored as NULL.
+		// App version and device are optional triage context; not said is stored as
+		// NULL.
 		appVersion := optionalText(req.AppVersion)
 		device := optionalText(req.Device)
 
 		ctx := c.Request.Context()
-		// The report belongs to ONE SACCO: the one the caller is acting
-		// in. A customer belongs to several, so the first membership
-		// names the tenant the report is filed under.
+		// The report belongs to one tenant: the first membership for a customer.
 		saccoID, err := primarySacco(ctx, pool, id)
 		if err != nil {
 			slog.Error("issue report", "err", err)
@@ -201,7 +168,6 @@ func postIssueReport(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// issueReportRow is one report as the technical team reads it.
 type issueReportRow struct {
 	ID         int64     `json:"id"`
 	Category   string    `json:"category"`
@@ -211,18 +177,12 @@ type issueReportRow struct {
 	Device     *string   `json:"device"`
 	CreatedAt  time.Time `json:"created_at"`
 	UserID     int64     `json:"user_id"`
-	// ReporterName comes from a LEFT JOIN: a user who has since retired
-	// must not hide the report they filed while they were still here.
+	// ReporterName comes from a LEFT JOIN so a retired user's report still shows.
 	ReporterName string `json:"reporter_name"`
 }
 
-// listIssueReports is the technical queue: every issue report the tenant's
-// users filed, newest first.
-//
-// Only the technical administrators and the parcel operations manager read
-// it. A customer may file a report, but the queue holds other people's
-// descriptions of what went wrong on their phones — it is not theirs to
-// browse.
+// listIssueReports is the technical queue, newest first; only tech admins and
+// ops managers read it.
 func listIssueReports(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -267,9 +227,7 @@ func listIssueReports(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// optionalText trims an optional field and turns "nothing was said" into
-// NULL, so the row records "we do not know the version" rather than "the
-// version is the empty string".
+// optionalText stores "not said" as NULL, not an empty string.
 func optionalText(s string) *string {
 	s = strings.TrimSpace(s)
 	if s == "" {

@@ -1,12 +1,7 @@
-// Buttons — Electric Sapphire, built on Expo's first-party universal component
-// library (@expo/ui: real SwiftUI Button / Jetpack Compose Button on device, RN
-// Pressable on web). PrimaryButton is a SOLID sapphire CTA with white text;
-// colors always come from the resolved theme, never a dynamic tint or gradient.
+// Solid sapphire CTA on @expo/ui; colours always come from the resolved theme.
 //
-// @expo/ui has no `loading` prop, so a busy button is disabled and swaps its
-// label for "Working…". It also cannot render a custom-colour label through
-// `label`, so we pass children: a Row + Text whose textStyle carries the token
-// colour/type. `label` is ignored when children are supplied (by design).
+// @expo/ui has no `loading` prop (busy = disabled + "Working…") and ignores
+// `label` colour, so children carry the token style.
 import React from 'react';
 import { Platform } from 'react-native';
 import { Button as ExpoButton, Host, Row, Text as ExpoText, type UniversalStyle } from '@expo/ui';
@@ -56,8 +51,6 @@ function ActionButton({
     },
   }[variant];
 
-  // Solid token colours only — no Host seedColor (Material You would generate
-  // tonal/gradient-looking variants that drift from the brand palette).
   const buttonStyle: UniversalStyle = {
     height: 50,
     paddingHorizontal: spacing.lg,
@@ -94,10 +87,8 @@ function ActionButton({
     </ExpoButton>
   );
 
-  // On web, Host renders a <button> and ExpoButton renders a second one →
-  // React hydration error "In HTML, <button> cannot be a descendant of
-  // <button>". On native, Host is required to bridge to SwiftUI/Compose, so
-  // only skip it on web.
+  // Web quirk: Host renders a <button> around ExpoButton's <button>, which
+  // breaks hydration. Host is still required on native, so skip it on web only.
   if (Platform.OS === 'web') {
     return button;
   }

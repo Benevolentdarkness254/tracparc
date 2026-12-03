@@ -1,10 +1,4 @@
-// The technical issue queue and the administrator's home dashboard
-// (RNTL + jest.mock endpoints, NO MSW).
-//
-// An issue report is the one surface where a user tells the technical team
-// that something is broken, so the queue has to answer three questions for
-// an administrator: who reported it, what they said, and which category it
-// belongs to — and it must stay shut to everyone else.
+// Technical issue queue + admin home tests: role gating, filters, dashboard tiles.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import { useRouter } from 'expo-router';
@@ -30,11 +24,11 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The screens select identity.role via the zustand hook; emulate that selector.
+// The screens select identity.role via the zustand hook.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
-// The home screen reads the sync store for the "last synced" line; the real
-// store opens SQLite, which has no place in a unit test.
+// The home screen reads the sync store; the real one opens SQLite (no DB in a
+// unit test).
 jest.mock('../../../lib/sync/syncService', () => ({
   useSyncStore: jest.fn((selector: (s: unknown) => unknown) => selector({ lastSyncedAt: null })),
 }));
@@ -111,8 +105,8 @@ beforeEach(() => {
     isError: false,
     refetch: jest.fn(),
   });
-  // The endpoint groups the queue by domain, so the tile counts the
-  // individual conflicts inside those groups — not the number of domains.
+  // The endpoint groups the queue by domain, so the tile counts the conflicts
+  // inside the groups, not the domains.
   mockUseConflicts.mockReturnValue({
     data: [
       {

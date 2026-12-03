@@ -1,8 +1,4 @@
-// Connectivity + in-app messaging components.
-// OfflineBanner: slim top strip telling users changes are saved on-device.
-// ProgressBar: tier/step progress with role-derived fill.
-// Snackbar: bottom toast on inverse surfaces, auto-dismissing.
-// All colors from useTheme() so dark mode is correct.
+// Offline banner, progress bar and auto-dismissing snackbar; theme colours only.
 import React, { useEffect } from 'react';
 import {
   View,
@@ -22,7 +18,7 @@ export function OfflineBanner({
   testID,
 }: {
   visible: boolean;
-  /** Overrides the default offline text — used to show a queued-events state. */
+  /** Replaces the default offline copy, e.g. a queued-events state. */
   text?: string;
   testID?: string;
 }) {
@@ -109,7 +105,6 @@ export function Snackbar({
         {
           backgroundColor: colors.inverseSurface,
           opacity,
-          // Clear the bottom tab bar on phones so the toast never covers nav.
           bottom: isMobile ? 76 : spacing.lg,
         },
       ]}

@@ -1,9 +1,5 @@
-// Everyday sign-in (D10): E.164 phone + password. One-time codes remain for
-// first sign-in, password creation and the 30-day re-verification — reached via
-// "Sign in with a code instead", which routes to the OTP flow as before.
-//
-// Layout is device-responsive: a single branded column on phones, a split
-// hero/form panel on tablets and desktop. All testIDs are preserved.
+// Sign-in (D10): E.164 phone + password; one-time codes cover first sign-in,
+// password creation and the 30-day re-verification.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Host, Text as ExpoText } from '@expo/ui';
@@ -25,9 +21,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Accept both international (+254...) and local (07...) input. The server
-  // stores phones in E.164, so normalise before sending or both login paths
-  // fail with a confusing message.
+  // Accept local (07...) input too: the server stores E.164, so normalise first.
   function normalizedPhone(): string | null {
     return normalizeKePhone(phone);
   }
@@ -46,14 +40,12 @@ export default function Login() {
     setError(null);
     try {
       await login(value, password);
-      // The root auth gate redirects on authenticated status.
     } catch (err) {
       const { message, code } = apiErrorCode(err);
       if (code === 'password_not_set') {
         setError('No password yet — tap "Sign in with a code instead" to create one.');
       } else if (code === 'reverification_required') {
-        // 30-day window lapsed: prove possession with a code, then the app
-        // routes back here / refreshes the window.
+        // 30-day window lapsed: prove possession with a code, then refresh it.
         await requestOtp(value);
         router.push({ pathname: '/verify-otp', params: { phone: value } });
         return;
@@ -214,9 +206,7 @@ export default function Login() {
           Sign in with a code instead
         </Text>
       </Pressable>
-      {/* The public door (D18): a customer needs no invitation, so the way in
-          must be visible on the sign-in screen, not buried behind a QR code
-          only a SACCO counter can show. */}
+      {/* The public door (D18) must be visible here, not behind a counter QR code. */}
       <Pressable
         onPress={() => router.push('/saccos')}
         disabled={busy}

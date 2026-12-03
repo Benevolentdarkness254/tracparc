@@ -1,7 +1,6 @@
-// Packet S14 — registry administration overview (ops managers + tech admins).
-// Displays per-domain source mode / staleness and links to import, manual entry
-// (routes), review and history. No write-back, no DELETE UI (ANCHOR §13 module ii).
-import React from 'react';
+// Registry overview (ops managers + tech admins): per-domain source mode and
+// staleness. No write-back, no DELETE UI (ANCHOR §13 module ii).
+import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -13,18 +12,20 @@ import {
   LoadingState,
   PrimaryButton,
   SecondaryButton,
+  SelectField,
 } from '../../../src/components';
 import { useTheme } from '../../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../../src/theme/tokens';
 import { useAuthStore } from '../../../src/lib/auth/authStore';
+import { apiErrorMessage } from '../../../src/lib/api/client';
 import { useConfigState, useConflicts } from '../../../src/features/registry/useRegistry';
+import { useSwitchWorkspace, useWorkspaceSaccos } from '../../../src/features/workspace/useWorkspace';
 
 const ADMIN_ROLES = ['tech_admin', 'parcel_ops_manager'];
 type Tone = 'neutral' | 'danger' | 'success';
 
-// A small semantic pill. Colours come from the resolved theme so dark mode is
-// correct; geometry/type from tokens. (The shared StatusChip is for parcel
-// statuses, not config staleness, hence this local variant.)
+// Local status pill (the shared StatusChip covers parcel statuses): colours from
+// the resolved theme, geometry from tokens.
 function ToneChip({
   label,
   tone,
@@ -56,10 +57,19 @@ export default function RegistryIndexScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const role = useAuthStore((s) => s.identity?.role);
+  const scope = useAuthStore((s) => s.identity?.scope);
+  const saccoId = useAuthStore((s) => s.identity?.saccoId);
   const allowed = !!role && ADMIN_ROLES.includes(role);
   const { data: domains, isLoading, isError, refetch } = useConfigState();
   const { data: conflicts } = useConflicts();
   const conflictCount = conflicts?.length ?? 0;
+
+  // Staff administer every SACCO's registry (D22); the picker moves the session,
+  // and the server remembers the choice.
+  const isPlatform = scope === 'platform';
+  const workspace = useWorkspaceSaccos(isPlatform && allowed);
+  const switcher = useSwitchWorkspace();
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   if (!allowed) {
     return (
@@ -76,6 +86,46 @@ export default function RegistryIndexScreen() {
 
   return (
     <Screen title="Registry" testID="registry-screen">
+      {isPlatform ? (
+        <Card testID="registry-workspace" style={styles.workspace}>
+          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>
+            Working in — the registry you see belongs to this SACCO
+          </Text>
+          <SelectField
+            label="SACCO"
+            value={saccoId ?? null}
+            options={(workspace.data ?? []).map((s) => ({
+              label: s.name,
+              value: String(s.id),
+            }))}
+            onSelect={(value) => {
+              setWorkspaceError(null);
+              switcher.mutate(Number(value), {
+                onError: (err) => setWorkspaceError(apiErrorMessage(err)),
+              });
+            }}
+            disabled={switcher.isPending}
+            testID="registry-workspace-select"
+          />
+          {switcher.isPending ? (
+            <Text
+              testID="registry-workspace-pending"
+              style={[type.bodySm, { color: colors.onSurfaceVariant }]}
+            >
+              Switching…
+            </Text>
+          ) : null}
+          {workspaceError ? (
+            <Text
+              testID="registry-workspace-error"
+              style={[type.bodySm, { color: colors.error }]}
+            >
+              {workspaceError}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
+
       <View style={styles.actions}>
         <PrimaryButton
           title="Import"
@@ -151,6 +201,7 @@ export default function RegistryIndexScreen() {
 }
 
 const styles = StyleSheet.create({
+  workspace: { marginBottom: spacing.md, gap: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   list: { gap: spacing.md },
   row: { gap: spacing.xs },

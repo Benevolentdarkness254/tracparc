@@ -1,6 +1,5 @@
-// Packet S14 — conflict review queue. These are collisions from a prior dry-run
-// or import, shown for human inspection only. Resolution happens in the SOURCE
-// system; a clean re-import clears the queue. No merge/delete UI here.
+// Conflict review queue: read-only, for human inspection. Resolution happens in
+// the SOURCE system; a clean re-import clears the queue.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';

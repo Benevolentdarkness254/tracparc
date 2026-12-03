@@ -1,7 +1,6 @@
-// Sync orchestration. The outbox engines own the exactly-once / append-only
-// guarantees; this layer only decides WHEN to flush (online, foreground,
-// manual) and provides the two HTTP senders. It never mutates queue rows
-// itself — drain()/drainGps() do that, preserving the tested invariants.
+// Sync orchestration: decides WHEN to flush (online, foreground, manual) and provides
+// the two HTTP senders. The outbox engines own the exactly-once/append-only guarantees;
+// this layer never mutates queue rows — drain()/drainGps() do that.
 import NetInfo from '@react-native-community/netinfo';
 import { AppState, type AppStateStatus } from 'react-native';
 import { create } from 'zustand';
@@ -97,8 +96,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   },
 }));
 
-// Wire connectivity + foreground events to a sync attempt once. Safe to call
-// from the root layout; guards against double-registration in Fast Refresh.
+// Wire connectivity + foreground to a sync attempt once (guards Fast Refresh double-registration).
 let started = false;
 export function startSync(): void {
   if (started) return;

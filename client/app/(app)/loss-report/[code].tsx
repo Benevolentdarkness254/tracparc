@@ -1,7 +1,5 @@
-// Packet S13 — loss report (owner/ops full custody evidence).
-// Read-heavy screen cloned from exemplar A (parcels/[code].tsx). Unlike public
-// tracking, this projection INCLUDES actor identity (actor_name/actor_role) —
-// that is the whole point of a loss report: verifiable custody evidence.
+// Loss report (owner/ops): unlike public tracking this projection INCLUDES actor
+// identity (actor_name/actor_role) — that is the point: verifiable custody evidence.
 import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { View, Text, StyleSheet } from 'react-native';
@@ -65,8 +63,6 @@ export default function LossReportScreen() {
     }
   }
 
-  // Map the report's captured_at onto the Timeline's `at` field and carry actor
-  // identity through so the Timeline renders "name · role" per custody event.
   const timeline = (data?.timeline ?? []).map((entry) => ({
     id: `${entry.event_type}-${entry.captured_at ?? ''}`,
     event_type: entry.event_type,
@@ -126,7 +122,6 @@ export default function LossReportScreen() {
           <SecondaryButton title="Go back" onPress={() => router.back()} testID="loss-stepup-back" />
         </View>
       ) : isError || !data ? (
-        // testID="loss" makes ErrorState derive the required `loss-retry` testID.
         <ErrorState
           message="Could not load the loss report."
           onRetry={() => void refetch()}

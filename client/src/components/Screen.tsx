@@ -1,7 +1,4 @@
-// Screen — safe-area canvas wrapper with optional AppBar, scroll body and a
-// bottom action slot. AppBar — title + back chevron + right actions on a card
-// surface with a 1px bottom border. Colors come from the resolved theme; page
-// margins and the app-bar title adapt to the device breakpoint.
+// Screen/AppBar shell: safe-area canvas, app bar, scroll body, footer slot.
 import React, { type ReactNode } from 'react';
 import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -31,9 +28,6 @@ export function AppBar({ title, onBack, right, testID }: AppBarProps) {
           backgroundColor: colors.card,
           borderBottomColor: colors.outlineVariant,
           paddingHorizontal: outerMargin,
-          // Extra vertical rhythm: the audit found screen text hugging the
-          // card surface / AppBar too tightly, so the AppBar gets a slightly
-          // taller hit area and a hair more breathing room.
           paddingVertical: spacing.md,
         },
       ]}
@@ -69,9 +63,7 @@ export function AppBar({ title, onBack, right, testID }: AppBarProps) {
         </Row>
       </Host>
       <View style={styles.right}>{right}</View>
-      {/* The avatar is the account door. Every screen with an app bar shows
-          it, so who you are — and the way out (sign out) and the way to report
-          a technical problem — is always one tap away, not only on Home. */}
+      {/* Account door: sign-out and issue reporting from every screen. */}
       <AccountAvatar testID="appbar-avatar" />
     </View>
   );

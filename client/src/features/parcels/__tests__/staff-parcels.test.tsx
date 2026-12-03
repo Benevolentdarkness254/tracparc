@@ -1,10 +1,5 @@
-// Staff parcel scope tests (RNTL + jest.mock endpoints, NO MSW).
-//
-// The Parcels tab and the Capture tab are role-shaped: a crew member works the
-// parcels on their vehicle and never creates one, a depot handler works the
-// counter queue and registers new parcels, a customer sees their own parcels.
-// The server scopes the lists; these tests assert the client never widens them
-// and never offers an action the API would refuse.
+// Staff parcel scope tests: the Parcels and Capture tabs are role-shaped, and
+// the client never widens what the server scoped.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import ParcelsScreen from '../../../../app/(app)/parcels/index';
@@ -48,20 +43,17 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The identity.role selector is what chooses the screen; emulate it the same
-// way the complaints test does.
+// The identity.role selector chooses the screen.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
-// The capture screen only needs the code→id cache; the outbox (and with it
-// SQLite) is not exercised here.
+// The capture screen only needs the code→id cache; the outbox is not exercised.
 jest.mock('../../../lib/custody/capture', () => ({
   rememberParcel: jest.fn(),
   captureCustody: jest.fn(),
   forgetParcels: jest.fn(),
 }));
 
-// The register screen flushes the outbox after a booking; the store is stubbed
-// so the test never opens a database.
+// The register screen flushes the outbox; stub the store so no database opens.
 jest.mock('../../../lib/sync/syncService', () => ({
   useSyncStore: jest.fn((selector: (s: unknown) => unknown) => selector({ run: jest.fn() })),
 }));
@@ -119,9 +111,7 @@ it('shows the crew only the parcels on their vehicle', async () => {
   expect(view.getByTestId('staff-parcels-list')).toBeTruthy();
   expect(view.getByTestId('staff-parcel-code-7')).toBeTruthy();
   expect(view.getByText('TP-TEST01')).toBeTruthy();
-  // The crew never creates a parcel.
   expect(view.queryByTestId('staff-parcels-new')).toBeNull();
-  // And never the customer's list.
   expect(view.queryByTestId('my-parcels')).toBeNull();
   expect(mockedGetVehicleParcels).toHaveBeenCalled();
   expect(mockedGetDepotParcels).not.toHaveBeenCalled();
@@ -186,7 +176,7 @@ it('keeps non-staff out of the capture flow', async () => {
 
 it('tells a crew member without a truck why their load is empty', async () => {
   // The roster decides which vehicle a crew member drives (D12): no truck, no
-  // load — and the depot is the one who has to fix it.
+  // load.
   mockedGetVehicleParcels.mockResolvedValue({ vehicle_id: null, parcels: [] });
   const view = await renderWithProviders(<ParcelsScreen />);
   await waitFor(() => expect(view.getByTestId('staff-parcels-no-vehicle')).toBeTruthy());

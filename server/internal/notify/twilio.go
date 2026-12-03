@@ -1,12 +1,6 @@
-// Twilio SMS sender, opt-in via TRACPARC_TWILIO_ACCOUNT_SID /
-// TRACPARC_TWILIO_AUTH_TOKEN / TRACPARC_TWILIO_FROM. Deliberately dependency-
-// free: the Twilio REST API is one form-encoded POST, not worth a third-party
-// SDK. When the env is unset the server keeps LogSender (see main.go), so a
-// missing config degrades to "message logged", never to a panic.
-//
-// Trial-account caveat (not fixable in code): Twilio trial only delivers to
-// verified numbers and prepends "Sent from your Twilio trial account". Demo
-// accounts should verify each demo recipient in the Twilio console.
+// Twilio SMS sender, opt-in via TRACPARC_TWILIO_{ACCOUNT_SID,AUTH_TOKEN,FROM};
+// dependency-free (the API is one form-encoded POST) and unset env keeps LogSender.
+// Trial caveat: trial accounts deliver only to verified numbers and prepend a prefix.
 package notify
 
 import (
@@ -31,8 +25,7 @@ type Twilio struct {
 
 var twilioClient = &http.Client{Timeout: 10 * time.Second}
 
-// TwilioFromEnv builds a Twilio sender if and only if the full env triple is
-// set; otherwise returns nil (caller falls back to LogSender).
+// TwilioFromEnv returns nil unless the full env triple is set.
 func TwilioFromEnv() *Twilio {
 	sid := os.Getenv("TRACPARC_TWILIO_ACCOUNT_SID")
 	tok := os.Getenv("TRACPARC_TWILIO_AUTH_TOKEN")
@@ -43,8 +36,7 @@ func TwilioFromEnv() *Twilio {
 	return &Twilio{AccountSID: sid, AuthToken: tok, From: from, HTTP: twilioClient}
 }
 
-// Send transmits one SMS via the Twilio Messages API. Non-SMS channels (e.g.
-// in-app alerts) delegate to LogSender so they are not marked failed by Twilio.
+// Send transmits one SMS; non-SMS channels delegate to LogSender, not Twilio.
 func (t *Twilio) Send(ctx context.Context, channel, recipient, body string) error {
 	if strings.ToLower(strings.TrimSpace(channel)) != "sms" {
 		return LogSender{}.Send(ctx, channel, recipient, body)

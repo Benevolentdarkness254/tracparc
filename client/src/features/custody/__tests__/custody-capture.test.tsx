@@ -1,5 +1,5 @@
-// Exemplar B test — write/offline capture pattern. Verifies the event is queued
-// through captureCustody() (never a direct API call) and saved feedback appears.
+// Custody capture test: the event is queued through captureCustody(), never a
+// direct API call.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import CustodyCaptureScreen from '../../../../app/(app)/custody/[code]';
@@ -13,9 +13,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ back: jest.fn() }),
 }));
 jest.mock('../../../lib/custody/capture', () => ({ captureCustody: jest.fn() }));
-// The form set follows the caller's role; emulate the identity selector.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
-// The depot and vehicle pickers read the registry mirrors.
 jest.mock('../../../lib/api/endpoints', () => ({
   endpoints: { getVehicles: jest.fn(), getDepots: jest.fn() },
 }));
@@ -62,12 +60,10 @@ it('offers the crew only the events they may originate', async () => {
     selector({ identity: { role: 'vehicle_crew' } }),
   );
   const view = await renderWithProviders(<CustodyCaptureScreen />);
-  // The journey — the crew's own work.
   expect(view.getByTestId('event-option-in_transit')).toBeTruthy();
   expect(view.getByTestId('event-option-arrived')).toBeTruthy();
   // The dispatch is the depot counter's hand-over, so the crew never records it.
   expect(view.queryByTestId('event-option-dispatched')).toBeNull();
-  // The counter's forms belong to the depot, not the crew.
   expect(view.queryByTestId('event-option-price_confirmed')).toBeNull();
   expect(view.queryByTestId('event-option-payment_confirmed')).toBeNull();
   expect(view.queryByTestId('event-option-id_issued')).toBeNull();
@@ -82,7 +78,6 @@ it('offers the depot handler the counter forms', async () => {
   expect(view.getByTestId('event-option-price_confirmed')).toBeTruthy();
   expect(view.getByTestId('event-option-released')).toBeTruthy();
   expect(view.getByTestId('event-option-dispatched')).toBeTruthy();
-  // In transit is the crew's event only.
   expect(view.queryByTestId('event-option-in_transit')).toBeNull();
 });
 

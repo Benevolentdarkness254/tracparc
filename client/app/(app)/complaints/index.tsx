@@ -1,9 +1,5 @@
-// Complaints — one tab, three audiences (ANCHOR §13 vi, §17 D7).
-//
-// Customers see the tickets they raised (GET /v1/my/complaints) and can raise a
-// new one. The parcel ops manager and the depot handler get the staff queue:
-// the manager overviews every ticket and delegates it, the handler works the
-// tickets assigned to them. The role is read from the signed-in identity; the
+// Complaints — one tab, three audiences (ANCHOR §13 vi, §17 D7): a customer sees
+// their own tickets, the ops manager every ticket, the handler only theirs. The
 // server scopes every read and write by the same role.
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -23,8 +19,7 @@ import { useAuthStore } from '../../../src/lib/auth/authStore';
 import ComplaintQueueScreen from './queue';
 import type { Complaint } from '../../../src/lib/api/endpoints';
 
-// Complaint workflow states reuse the parcel status palette so light/dark keep
-// the same semantics (open → assigned → responded → closed is forward-only).
+// Workflow states reuse the parcel palette (open → assigned → responded → closed).
 const statusTone: Record<Complaint['status'], ParcelStatus> = {
   open: 'registered',
   assigned: 'with_vehicle',

@@ -1,10 +1,5 @@
-// Account — who you are, and the three things you can do from here.
-//
-// The session token carries only the id, the SACCO and the role, so the name
-// and the phone come from the server (GET /v1/my/profile). When the profile
-// cannot be reached the screen still works: the role and the account id are
-// already in the session, and a missing name must never lock a user out of
-// signing out.
+// Account — who you are, and what you can do from here. The name and phone are
+// fetched; a missing profile must never lock a user out of signing out.
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -76,9 +71,7 @@ export default function AccountScreen() {
         <DataRow label="Account ID" value={identity?.userId ?? '—'} testID="account-detail-id" />
       </Card>
 
-      {/* Belonging is per SACCO (D17). A customer can deal with more than
-          one, so the account names each relationship instead of pretending
-          the token's SACCO is the only one. */}
+      {/* Belonging is per SACCO (D17); a customer can deal with more than one. */}
       {scope === 'network' && list.length > 0 ? (
         <Card style={styles.card} testID="account-saccos">
           <Text style={[type.labelMd, { color: colors.onSurface }]}>Your SACCOs</Text>
@@ -92,9 +85,6 @@ export default function AccountScreen() {
           ))}
         </Card>
       ) : null}
-      {/* A customer joins further SACCOs themselves (D18): the door is here
-          rather than only on the public directory, because an existing
-          customer is the one most likely to start dealing with a second one. */}
       {scope === 'network' ? (
         <SecondaryButton
           title="Join another SACCO"

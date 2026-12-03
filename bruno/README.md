@@ -9,8 +9,9 @@ replay and role-violation cases. Requests live in feature folders; each has a
 | Folder | Endpoints covered |
 |---|---|
 | `00-health.bru` (root) | `GET /healthz` |
-| `01-auth/` | OTP request, verify, refresh, refresh-replay (negative), password login (D10), set password, my credentials |
+| `01-auth/` | OTP request, verify, password login (D10), refresh, refresh-replay (negative), set password, my credentials — the folder signs in first, so a run needs no pre-existing token |
 | `08-track/` | public track, public tracking, unknown-code 404 |
+| `02-admin/` | onboard a SACCO (D21) — platform scope only; creates a tenant, so it is destructive to the fixture — and switch workspace (D22), which moves the session into another SACCO |
 | `02-parcels/` | register, get, my list, my detail, rates |
 | `03-custody/` | batch events, replay duplicate, positions, authenticated tracking |
 | `05-notifications/` | inbox, invalid-limit 400 |
@@ -67,10 +68,12 @@ committed). After that, `05-login` mints and stores a fresh pair.
 
 For a manual proof run in **Bruno Desktop**, use `bruno/environments/Proof.bru`:
 `baseUrl` points at `http://localhost:8084` (a dedicated test instance, NOT the
-dev DB). Reset the fixture first with `make db-test-reset`, then run the
-collection against the proof server. Both `refresh_token` and `access_token`
-start empty; `03-refresh` needs the seeded `test-refresh-amina-0001` value, so
-the `refresh_token` value is the seeded TEST token `test-refresh-amina-0001`.
+dev DB). Reset the fixture first with `make db-test-reset` — it recreates the
+database, re-applies the seeded credentials and puts the seeded refresh token
+back into the environment files — then run the collection against the proof
+server. `01-auth/05-login` (phone + password) signs in first and stores the
+pair, so `03-refresh` rotates a token minted in the same run; nothing has to
+exist in the env file beforehand.
 
 > **Proof runs are destructive to the test fixture:** `01-auth/03-refresh`
 > rotates the seeded refresh token, consuming it. Always `make db-test-reset`
@@ -96,10 +99,11 @@ so producers run before consumers in a single `bru run`.
 
 **Repeatability:** `bru run` writes chained values back into the env file and
 refresh-token rotation is single-use. Before each fresh full-collection run,
-reset the DB (`make db-test-reset`) and restore the env file from git (remove the
-empty `vars:secret` block; the committed `Dev-Headers.bru` already carries the
-known seeded refresh token). In CI this is automatic — the job seeds a fresh DB
-and checks out a clean env.
+reset with `make db-test-reset` — it recreates the DB, re-applies the seeded
+credentials and rewrites `refresh_token` in every `bruno/environments/*.bru`
+back to the seeded `test-refresh-amina-0001`, so the run starts from the
+fixture rather than from whatever the last run left behind. In CI this is
+automatic — the job seeds a fresh DB and checks out a clean env.
 
 ## Rate limiting
 

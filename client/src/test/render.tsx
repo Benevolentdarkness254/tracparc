@@ -1,6 +1,5 @@
-// Shared RNTL render helper: QueryClient + theme providers around a screen.
-// Returns the full render result so tests use result.getByTestId (the global
-// `screen` proxy is not reliably wired when render lives in a helper module).
+// Shared RNTL render helper (QueryClient + theme). Returns the result so tests use
+// result.getByTestId (the global `screen` proxy is unreliable from a helper module).
 import React, { type ReactElement } from 'react';
 import { render } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

@@ -1,12 +1,6 @@
-// Customer self-onboarding (D18), step 1: who you are and which SACCO.
-//
-// A customer is the one role nobody authorises: the phone is the identity, the
-// OTP proves it, and the belonging the server creates can only ever be
-// `customer`. Step 2 (verify-otp) spends the code and adopts the session.
-//
-// The SACCO comes from the directory link (?sacco_id=…) and is shown, not
-// retyped: the visitor picked it one screen ago, and a free-text id is how a
-// parcel ends up filed under the wrong tenant.
+// Customer self-onboarding (D18), step 1: the phone is the identity and the
+// belonging can only ever be `customer`. The SACCO comes from the directory link
+// (?sacco_id=…) and is shown, not retyped.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -25,8 +19,7 @@ import { apiErrorMessage } from '../../src/lib/api/client';
 import { usePublicSacco } from '../../src/features/onboarding/useOnboarding';
 
 // The consent text is versioned, not a checkbox: the server stamps the version
-// the customer agreed to, so "what did they agree to" stays answerable later.
-// (signup-verify.tsx sends it; the constant lives there with the exchange.)
+// agreed to (signup-verify.tsx sends it, with the constant).
 
 export default function Signup() {
   const { sacco_id: saccoIdParam } = useLocalSearchParams<{ sacco_id?: string }>();
@@ -56,8 +49,7 @@ export default function Signup() {
     setBusy(true);
     setError(null);
     try {
-      // The code is requested with purpose 'signup' so a sign-in code can never
-      // be spent creating an account (and vice versa).
+      // Purpose 'signup' so a sign-in code can never create an account (or vice versa).
       await requestOtp(value, 'signup');
       router.push({
         pathname: '/signup-verify',

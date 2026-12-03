@@ -1,24 +1,18 @@
-// Customer self-onboarding (D18), step 2: prove the phone and join.
-//
-// The code is spent by POST /v1/auth/signup/verify, which creates the person
-// and their customer belonging in ONE transaction and returns the session, so
-// a dropped connection can never leave half an account. A repeat signup on the
-// same phone is a 200 with `created:false` — the existing role untouched.
-//
-// A new customer has no password yet, so the fresh `suv` on this token is what
-// lets /set-password create one; that is why we route there rather than home.
+// Customer self-onboarding (D18), step 2: one transaction creates the person and
+// their belonging, so a dropped connection never leaves half an account. A new
+// customer has no password, so the fresh `suv` routes to /set-password; a
+// returning customer may already have one, so the server is asked first.
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Screen, FormField, PrimaryButton, Snackbar } from '../../src/components';
 import { spacing } from '../../src/theme/tokens';
 import { signupCustomer } from '../../src/lib/api/onboarding';
-import { requestOtp } from '../../src/lib/api/auth';
+import { getMyCredentials, requestOtp } from '../../src/lib/api/auth';
 import { apiErrorMessage } from '../../src/lib/api/client';
 
 const CODE_LENGTH = 6;
-// The consent text is versioned, not a checkbox: the server stamps the version
-// the customer agreed to, so "what did they agree to" stays answerable later.
+// The consent text is versioned, not a checkbox: the server stamps the version agreed to.
 const CONSENT_VERSION = '2026-12';
 
 export default function SignupVerify() {
@@ -53,9 +47,18 @@ export default function SignupVerify() {
         sacco_id: Number(saccoIdParam),
         consent_version: CONSENT_VERSION,
       });
-      // The session is live; the root gate would redirect, but a new account
-      // still needs a password while the token's verification is fresh.
-      router.replace('/set-password');
+      // Signup is idempotent per phone: a returning person keeps the account
+      // they already have, and may already have a password. Ask the server
+      // which case it is — routing a returning customer to the first-password
+      // screen dead-ends on "current password is required".
+      let needsPassword = false;
+      try {
+        const status = await getMyCredentials();
+        needsPassword = !status.password_set;
+      } catch {
+        needsPassword = false; // never block the sign-in on this lookup
+      }
+      router.replace(needsPassword ? '/set-password' : '/');
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {

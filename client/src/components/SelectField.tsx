@@ -1,7 +1,4 @@
-// SelectField — a labelled dropdown for reference-data pickers (routes,
-// vehicles, depots, staff). Built on Paper's Menu so it inherits the resolved
-// MD3 theme (light/dark) and needs no new dependency. Every option is a
-// Pressable with a testID + accessibility label for Maestro/a11y.
+// Labelled dropdown on Paper's Menu; inherits the resolved MD3 theme.
 import React, { useState } from 'react';
 import { StyleSheet, View, Text } from 'react-native';
 import { Menu } from 'react-native-paper';

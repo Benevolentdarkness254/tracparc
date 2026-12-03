@@ -1,14 +1,6 @@
-// Web canvas — react-native-maps cannot be imported on the web at all (see
-// ParcelCanvas.tsx): its native spec files call codegenNativeComponent, which
-// react-native-web does not provide, and the whole bundle crashed at load
-// time. The type-only import below is erased at build time, so the native
-// implementation stays out of the web bundle.
-//
-// So the web build draws the map itself from OpenStreetMap raster tiles: the
-// tile grid is centred on the fix and the marker sits at the centre, which is
-// the same "fit to the fix" framing the native MapView uses.
-//
-// OSM tiles require attribution (ODbL), so it stays on the canvas.
+// Web canvas: react-native-maps cannot load on web (codegenNativeComponent is
+// absent), so the map is drawn from OSM raster tiles. Type-only import keeps
+// the native module out of the web bundle. OSM tiles require attribution.
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, LayoutChangeEvent, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
@@ -16,11 +8,9 @@ import { spacing, type } from '../theme/tokens';
 import type { ParcelCanvasProps } from './ParcelCanvas';
 
 const TILE_SIZE = 256;
-// City/vehicle scale: one tile is roughly a kilometre across, which is what
-// a parcel on a truck needs — street level, not a country overview.
+// City/vehicle scale: one tile ≈ 1 km across.
 const ZOOM = 15;
-// Used only for the very first frame, before the canvas has measured itself,
-// so the map is never blank.
+// First frame only, before the canvas has measured itself.
 const FALLBACK_SIZE = { width: 720, height: 220 };
 
 function lonToTileX(lon: number, z: number): number {
@@ -46,10 +36,6 @@ export function ParcelCanvas({
 }: ParcelCanvasProps) {
   const { colors } = useTheme();
   const [size, setSize] = useState(FALLBACK_SIZE);
-  // The canvas measures itself: react-native-web never fires onLayout for it
-  // (its layout handler waits on a ResizeObserver + a deferred measure that
-  // never lands), so the tile grid would be laid out for the fallback size and
-  // leave a blank band across the map.
   const canvasRef = useRef<ViewInstance>(null);
 
   const onLayout = (event: LayoutChangeEvent) => {
@@ -57,15 +43,9 @@ export function ParcelCanvas({
     if (width > 0 && height > 0) setSize({ width, height });
   };
 
-  // The canvas measures ITSELF.
-  //
-  // react-native-web's onLayout never lands here: its ResizeObserver defers
-  // the callback through UIManager.measure, which in turn defers through a
-  // timer, and the handler is never called in practice. The tile grid is laid
-  // out from the canvas size, so without a real measurement it kept the
-  // fallback width and the right third of a wide map stayed blank white.
-  // Measuring the DOM node directly is the only size that is actually true on
-  // the web build, and the ResizeObserver keeps it true when the box changes.
+  // Platform quirk: react-native-web never fires onLayout here (it defers
+  // through UIManager.measure), so measure the DOM node directly. Without
+  // this the tile grid keeps the fallback width and the map stays blank.
   useEffect(() => {
     const node = canvasRef.current as unknown as HTMLElement | null;
     if (!node || typeof node.getBoundingClientRect !== 'function') return;
@@ -87,7 +67,6 @@ export function ParcelCanvas({
     return () => observer.disconnect();
   }, []);
 
-  // Fractional tile coordinates of the fix; the map is centred on it.
   const fx = lonToTileX(longitude, ZOOM);
   const fy = latToTileY(latitude, ZOOM);
 

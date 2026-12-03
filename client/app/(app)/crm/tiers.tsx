@@ -1,6 +1,5 @@
-// Packet S11 — tier ladder config (ops only). The PUT is a WHOLE-LADDER
-// replacement: the server rejects partial/duplicate tiers with 400, so we send
-// all three rows (standard/silver/gold) exactly as loaded — never a diff.
+// Tier ladder config (ops only): the PUT replaces the WHOLE ladder — all three
+// rows exactly as loaded, never a diff; the server rejects partial tiers.
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -44,9 +43,8 @@ export default function CrmTiersScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const seeded = useRef(false);
 
-  // Seed editable fields ONCE. A ref guard (not [data] alone) is required:
-  // TanStack Query replaces `data` identity on refetch/focus, and without the
-  // guard that would overwrite the operator's in-progress tier edits.
+  // Seed once; a ref guard (not [data] alone) is required because TanStack Query
+  // replaces `data` on refetch/focus and would overwrite in-progress edits.
   useEffect(() => {
     if (data && !seeded.current) {
       setDraft(toDraft(data.tiers));
@@ -99,7 +97,6 @@ export default function CrmTiersScreen() {
       setDraft(toDraft(saved.tiers));
       setMessage('Tier configuration saved.');
     } catch (e) {
-      // Server error contract is {"error": "..."}; surface it verbatim.
       setMessage(apiErrorMessage(e));
     } finally {
       setSaving(false);
@@ -143,7 +140,6 @@ export default function CrmTiersScreen() {
       {isLoading ? (
         <LoadingState label="Loading tiers…" testID="crm-tiers-loading" />
       ) : isError || !data ? (
-        // testID="crm-tiers" makes ErrorState derive `crm-tiers-retry`.
         <ErrorState
           message="Could not load tiers."
           onRetry={() => void refetch()}

@@ -1,10 +1,7 @@
 //go:build integration
 
-// A customer is often BOTH sides of the courier: they send a parcel to
-// someone and receive another from someone else. The customer list must
-// therefore show both groups, say which side the caller is on, and let them
-// open and track either one — the ownership door matches sender OR
-// recipient, so the same person is "mine" in both directions.
+// A customer is often both sides of the courier: the list shows parcels sent OR
+// received, and the ownership door matches sender OR recipient.
 package main
 
 import (
@@ -12,7 +9,6 @@ import (
 	"testing"
 )
 
-// customerParcel registers a parcel with the given parties and returns its code.
 func customerParcel(t *testing.T, h http.Handler, senderName, senderPhone, recipientName, recipientPhone string) string {
 	t.Helper()
 	code, body := doJSON(t, h, http.MethodPost, "/v1/parcels", map[string]any{
@@ -32,7 +28,6 @@ func customerParcel(t *testing.T, h http.Handler, senderName, senderPhone, recip
 	return parcelCode
 }
 
-// parcelRow finds one row of a /v1/my/parcels listing by parcel code.
 func parcelRow(t *testing.T, body map[string]any, code string) map[string]any {
 	t.Helper()
 	parcels, _ := body["parcels"].([]any)
@@ -49,11 +44,8 @@ func parcelRow(t *testing.T, body map[string]any, code string) map[string]any {
 func TestIntegration_CustomerIsSenderAndRecipient(t *testing.T) {
 	h := newTestRouter()
 
-	// The caller (Grace, the seeded sender) sends one parcel...
 	sent := customerParcel(t, h, "Grace Wanjiru", "+254700000004", "Njeri Mwangi", "+254700000099")
-	// ...and receives another one from somebody else.
 	received := customerParcel(t, h, "Otieno Brian", "+254700000098", "Grace Wanjiru", "+254700000004")
-	// A parcel she has nothing to do with.
 	stranger := customerParcel(t, h, "Otieno Brian", "+254700000098", "Wanjiku Mary", "+254700000097")
 
 	code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels", nil, customerHeaders())
@@ -80,7 +72,6 @@ func TestIntegration_CustomerIsSenderAndRecipient(t *testing.T) {
 		t.Errorf("received parcel other_name = %v, want Otieno Brian", receivedRow["other_name"])
 	}
 
-	// The parcel she is neither sender nor recipient of stays out of the list.
 	parcels, _ := body["parcels"].([]any)
 	for _, raw := range parcels {
 		row, _ := raw.(map[string]any)
@@ -90,9 +81,7 @@ func TestIntegration_CustomerIsSenderAndRecipient(t *testing.T) {
 	}
 }
 
-// The one-parcel door is the customer's tracking door: it must answer for a
-// parcel the caller SENT and for one sent TO them — and refuse a third
-// party's parcel (404, never 403, so existence is not leaked).
+// A third party's parcel is 404, never 403, so existence is not leaked.
 func TestIntegration_CustomerOwnershipDoorCoversBothDirections(t *testing.T) {
 	h := newTestRouter()
 

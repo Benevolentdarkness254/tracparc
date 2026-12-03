@@ -1,0 +1,67 @@
+meta {
+  name: Onboard a SACCO (D21)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/saccos
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "name": "Bruno Test SACCO",
+    "slug": "",
+    "tagline": "Onboarded through the admin UI",
+    "contact_phone": "+254700000001",
+    "public_signup": true,
+    "admin_name": "Bruno Manager",
+    "admin_phone": "+254700000001"
+  }
+}
+
+tests {
+  test("201 — the SACCO and its first manager's invitation exist", function () {
+    expect(res.getStatus()).to.equal(201);
+    const b = res.getBody();
+    expect(b.sacco).to.have.property("id");
+    expect(b.sacco).to.have.property("slug");
+    expect(b.invitation).to.have.property("token");
+    expect(b.invitation.role).to.equal("parcel_ops_manager");
+  });
+}
+
+docs {
+  D21 (ANCHOR §17): onboarding a SACCO is a PLATFORM act. Only TracPrac's
+  tech_admin may do it — a SACCO's own operations manager must never be able
+  to create a tenant (403 {"error":"TracPrac staff only"}).
+
+  One call creates the tenant's public identity AND the invitation for its
+  first parcel_ops_manager, atomically: a SACCO never exists without
+  somebody who can run it. The slug is derived from the name when left empty
+  and made unique server-side (it is printed on QR codes).
+
+  The invitation token is shown ONCE — only its hash is stored. Send
+  `invitation.accept_path` to the new manager.
+
+  A name that is already taken answers 409
+  {"error":"a SACCO with that name already exists"}.
+
+  The dev headers carry the PLATFORM identity in Dev-Headers mode
+  (platformUserId 5 — Moses, the seeded platform_staff row — and
+  platformRole tech_admin); in JWT mode the access token must belong to a
+  tech_admin session. A tenant identity is refused by the server AND by the
+  database door, which checks platform_staff itself.
+
+  Destructive to the fixture: the request creates a SACCO. Rebuild the test
+  database afterwards with `make db-test-reset`.
+}

@@ -1,8 +1,5 @@
-// Manual route editor for ops managers / tech admins (ANCHOR D1/D8). Full CRUD:
-// create a route, read the active mirror, update stages, and RETIRE a route.
-// "Delete" is a retire (retired_at = now()), never a hard DELETE (D2), because
-// custody events reference config rows and would otherwise lose their history.
-// Stages are stored canonically as a JSON array string by the server.
+// Manual route editor (ANCHOR D1/D8): "delete" is a retire (retired_at), never a
+// hard DELETE (D2), because custody events reference config rows.
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, StyleSheet } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -36,7 +33,6 @@ function parseStages(input: string): string[] {
       const parsed: unknown = JSON.parse(trimmed);
       if (Array.isArray(parsed)) return parsed.map(String).map((s) => s.trim()).filter(Boolean);
     } catch {
-      // Fall through and treat it as plain text.
     }
   }
   return trimmed.split(',').map((s) => s.trim()).filter(Boolean);
@@ -52,8 +48,7 @@ export default function RegistryRoutesScreen() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Re-seed the draft whenever the server rows change (initial load, refetch,
-  // or a successful save) so edits never linger against stale data.
+  // Re-seed the draft when the server rows change, so edits never linger.
   useEffect(() => {
     setDraft((data ?? []).map((row) => ({ row: { ...row }, isNew: false })));
   }, [data]);
@@ -117,7 +112,6 @@ export default function RegistryRoutesScreen() {
   async function onRetire(index: number) {
     const entry = draft[index];
     if (!entry) return;
-    // A just-added route exists only in the draft: nothing to retire server-side.
     if (!entry.isNew) {
       setSaving(true);
       setNotice(null);

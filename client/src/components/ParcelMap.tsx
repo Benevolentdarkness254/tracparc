@@ -1,17 +1,7 @@
-// ParcelMap — where the parcel is, on a map.
-//
-// The server exposes only the vehicle's latest fix: the public position door
-// is deliberately narrow ("a live location is sensitive, so it carries only
-// what the map needs"), so the map shows ONE marker rather than a route.
-// Milestones are depot names, not coordinates — drawing a route line would
-// need depot coordinates the API does not carry yet.
-//
-// When there is no fix the component says so instead of rendering an empty
-// map: a blank canvas reads as "broken", a labelled placeholder reads as
-// "not tracked yet".
-//
-// The drawing itself is platform-split (ParcelCanvas.native / .web) because
-// react-native-maps cannot be imported on the web.
+// Where the parcel is: one marker, not a route — the public position door is
+// deliberately narrow, and milestones are names, not coordinates. No fix shows
+// a labelled placeholder rather than a blank map. Drawing is platform-split
+// (ParcelCanvas.web) because react-native-maps cannot load on web.
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

@@ -1,7 +1,5 @@
-// ParcelMap — a map view must never be a blank canvas: with a fix it plots
-// the marker, without one it says why there is no marker. The web build
-// cannot import react-native-maps at all, so the web canvas states the
-// coordinates instead of drawing a map.
+// ParcelMap test: a map is never a blank canvas — a fix plots the marker, no
+// fix says why. The web build cannot import react-native-maps, so it draws tiles.
 import React from 'react';
 import { renderWithProviders } from '../../../test/render';
 import { ParcelMap } from '../../../components';
@@ -64,8 +62,6 @@ it('draws the map itself on the web canvas', async () => {
     />
   );
   expect(view.getByTestId('map-view')).toBeTruthy();
-  // The web build cannot use react-native-maps, so it draws the tile grid
-  // itself and puts the marker on the fix.
   expect(view.getAllByTestId('map-tile').length).toBeGreaterThan(0);
   expect(view.getByTestId('map-marker')).toBeTruthy();
   expect(view.getByText(/-0\.3031, 36\.0800/)).toBeTruthy();

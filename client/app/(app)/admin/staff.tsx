@@ -1,13 +1,5 @@
-// Staff onboarding workspace (D19) — the ops manager's and tech admin's page.
-//
-// Three things live here because they are one job: who this SACCO is in public
-// (the profile a customer sees), the counter link/QR that starts customer
-// signup, and the staff invitations that are the ONLY way a SACCO role is
-// granted. A depot handler, crew member or observer must never reach it; the
-// server refuses them, and the nav item is hidden for the same reason.
-//
-// A tech admin sees a SACCO picker because their authority spans tenants; an
-// ops manager's target is always their own SACCO, so no picker is shown.
+// Staff onboarding (D19): the public profile, the counter link, and the staff
+// invitations that are the only way a SACCO role is granted.
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -43,8 +35,8 @@ import {
 } from '../../../src/features/onboarding/useOnboarding';
 
 const INVITEABLE: Record<string, string[]> = {
-  // The ladder (D19): an ops manager grants the roles BELOW them; TracPrac's
-  // tech admin may also grant parcel_ops_manager, in any SACCO.
+  // The ladder (D19): an ops manager grants the roles below them; the tech admin
+  // may also grant parcel_ops_manager.
   platform: ['depot_handler', 'vehicle_crew', 'observer', 'parcel_ops_manager'],
   tenant: ['depot_handler', 'vehicle_crew', 'observer'],
 };
@@ -63,13 +55,11 @@ export default function StaffOnboardingScreen() {
   const scope = identity?.scope ?? 'tenant';
   const isPlatform = scope === 'platform';
 
-  // A platform session names the SACCO it is working in; a tenant session's
-  // target is fixed by its token.
+  // A platform session names the SACCO it works in; a tenant session is fixed by its token.
   const [saccoId, setSaccoId] = useState<number | undefined>(undefined);
   const [platformSaccos, setPlatformSaccos] = useState<{ id: number; name: string }[]>([]);
   const [pickerError, setPickerError] = useState<string | null>(null);
 
-  // The platform list is read once, lazily: only the tech admin needs it.
   React.useEffect(() => {
     if (!isPlatform) return;
     let alive = true;
@@ -98,8 +88,7 @@ export default function StaffOnboardingScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // The form is seeded from the server ONCE per target; after that the user's
-  // typing is the source of truth (a refetch must not overwrite an edit).
+  // Seed once per target; a refetch must not overwrite an edit.
   const target = saccoId ? String(saccoId) : 'own';
   const seededFor = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -215,7 +204,6 @@ export default function StaffOnboardingScreen() {
           />
         ) : null}
 
-        {/* ---------- public profile ---------- */}
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Public profile</Text>
         {profile.isLoading ? <LoadingState testID="staff-profile-loading" /> : null}
         {profile.isError ? (
@@ -274,7 +262,6 @@ export default function StaffOnboardingScreen() {
           </Card>
         ) : null}
 
-        {/* ---------- counter link ---------- */}
         {link.data ? (
           <Card testID="staff-link-card">
             <Text style={[type.labelMd, { color: colors.onSurface }]}>Counter link</Text>
@@ -291,7 +278,6 @@ export default function StaffOnboardingScreen() {
           </Card>
         ) : null}
 
-        {/* ---------- invitations ---------- */}
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Staff invitations</Text>
         <Card testID="staff-invite-card">
           <FormField
@@ -326,8 +312,7 @@ export default function StaffOnboardingScreen() {
             fullWidth
             testID="staff-invite-submit"
           />
-          {/* The token is shown ONCE: only its hash is stored, so leaving this
-              screen without copying it means issuing a new invitation. */}
+          {/* Shown ONCE: only the hash is stored. */}
           {token ? (
             <View testID="staff-invite-token" style={styles.tokenBox}>
               <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>

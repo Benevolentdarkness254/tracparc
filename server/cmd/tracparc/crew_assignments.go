@@ -1,17 +1,8 @@
 package main
 
-// The crew roster: who drives which truck.
-//
-// ANCHOR §8 gives crews "transit and handover events, manifests" — and a
-// manifest is a list, and a list needs an owner. The depot assigns a crew
-// member to a vehicle (D12) and that assignment is what scopes the crew
-// member's custody authority (custody.CrewVehicle): a crew member may only
-// record events on the parcels that are on THEIR truck.
-//
-// The assignment is RETIRED, never deleted. Who drove what, and when, is
-// evidence about a route, and a route is disputed long after the parcel was
-// delivered. One ACTIVE assignment per crew member is enforced by a partial
-// unique index in the database, not by this handler.
+// The crew roster: who drives which truck. An assignment scopes a crew
+// member's custody authority and is retired, never deleted. One ACTIVE
+// assignment per member is enforced by a partial unique index in the database.
 
 import (
 	"errors"
@@ -24,9 +15,7 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// crewAssignment is one row of the roster. A crew member with no vehicle
-// still appears — the empty vehicle_id is the signal that the depot has not
-// put them on a truck yet, and until it does they have no load to work on.
+// crewAssignment is one roster row; a null VehicleID means no truck yet.
 type crewAssignment struct {
 	UserID     int64      `json:"user_id"`
 	Name       string     `json:"name"`
@@ -36,7 +25,6 @@ type crewAssignment struct {
 	AssignedAt *time.Time `json:"assigned_at"`
 }
 
-// listCrewAssignments reads the roster (depot staff and ops managers).
 func listCrewAssignments(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -83,15 +71,12 @@ func listCrewAssignments(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// assignCrewRequest asks for a crew member to be put on a vehicle. A null
-// vehicle_id retires the assignment instead of making one — the depot
-// unassigning a driver is a fact too, and it is recorded as one.
+// A null vehicle_id retires the assignment; it never creates one.
 type assignCrewRequest struct {
 	UserID    int64  `json:"user_id" binding:"required"`
 	VehicleID *int64 `json:"vehicle_id"`
 }
 
-// assignCrew puts a crew member on a vehicle, or takes them off one.
 func assignCrew(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -107,9 +92,7 @@ func assignCrew(pool *db.Pool) gin.HandlerFunc {
 		ctx := c.Request.Context()
 		var assigned crewAssignment
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
-			// The person must be a crew member of THIS tenant. The role
-			// lives on the membership, so "is a crew member here" is a
-			// question about the belonging, not about the person.
+			// The role lives on the membership, so tenant scope is checked there.
 			var name, phone, role string
 			err := tx.QueryRow(ctx, `
                             SELECT u.name, u.phone, r.name
@@ -140,8 +123,7 @@ func assignCrew(pool *db.Pool) gin.HandlerFunc {
 				return nil
 			}
 
-			// The vehicle must be an active vehicle of this tenant: a crew
-			// member on a ghost truck would have a load nobody can see.
+			// An inactive vehicle would give the crew member a load nobody can see.
 			var plate string
 			err = tx.QueryRow(ctx, `
                             SELECT plate FROM vehicles
@@ -154,9 +136,7 @@ func assignCrew(pool *db.Pool) gin.HandlerFunc {
 				return err
 			}
 
-			// Retire the old assignment before making the new one — the
-			// partial unique index allows only one ACTIVE row per crew
-			// member, so the order matters.
+			// Retire first: the partial unique index allows one ACTIVE row per member.
 			if _, err := tx.Exec(ctx, `
                         UPDATE crew_assignments SET retired_at = now()
                          WHERE sacco_id = $1 AND user_id = $2 AND retired_at IS NULL`,

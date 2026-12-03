@@ -1,9 +1,5 @@
-// The queue of technical issue reports.
-//
-// One query, one key: the home dashboard tile and the Issues screen read the
-// same rows, so the count on the dashboard can never disagree with the list
-// behind it. It lives outside the route file because the home screen needs
-// the count while the Issues screen needs the rows.
+// Technical issue queue: one query key shared by the dashboard tile and the
+// Issues screen, so the count can never disagree with the list behind it.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints, type IssueReportRow } from '../../lib/api/endpoints';
 
@@ -14,14 +10,11 @@ export function useIssueReports(enabled = true) {
     queryKey: ['admin-issue-reports'],
     queryFn: () => endpoints.getIssueReports(),
     enabled,
-    // A support queue is read, not audited: the administrator wants to see
-    // what arrived since the last look, so a return to the app refetches.
     refetchOnWindowFocus: true,
   });
 }
 
-// A queue is read, not audited: "2 hours ago" is the useful fact. The raw
-// timestamp stays as the fallback so a malformed date still shows something.
+// Relative age suits a queue; the raw ISO string is the fallback.
 export function relativeAge(iso: string): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return iso;

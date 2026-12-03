@@ -41,8 +41,6 @@ func TestAccessRoundTrip(t *testing.T) {
 	}
 }
 
-// A token minted without an explicit scope falls back to the scope its role
-// implies: a customer is network-scoped, a tech admin platform-scoped.
 func TestScopeFallsBackToRole(t *testing.T) {
 	t.Setenv("TRACPARC_JWT_SECRET", "test-secret")
 

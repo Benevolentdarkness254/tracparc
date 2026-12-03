@@ -8,17 +8,13 @@ import (
 )
 
 const (
-	// PasswordCost is deliberately high: everyday sign-in happens on
-	// laptops/phones with real users waiting, but the credential guards
-	// custody data, so 12 is the right default.
+	// PasswordCost is high because the credential guards custody data.
 	PasswordCost = 12
-	// PasswordMinBytes is the minimum length; no complexity rules (D10 —
-	// NIST-style minimum length beats composition theatre).
+	// PasswordMinBytes is length-only policy, no complexity rules (D10).
 	PasswordMinBytes = 8
 )
 
-// ValidatePassword enforces the minimum length policy. Counts bytes as
-// well as runes so multibyte passwords can't sneak past with 4 wide runes.
+// ValidatePassword counts bytes and runes so multibyte passwords can't sneak past.
 func ValidatePassword(p string) error {
 	if len(p) < PasswordMinBytes || utf8.RuneCountInString(p) < PasswordMinBytes {
 		return fmt.Errorf("password must be at least %d characters", PasswordMinBytes)
@@ -34,8 +30,7 @@ func HashPassword(p string) (string, error) {
 	return string(b), nil
 }
 
-// VerifyPassword reports whether p matches hash. A hash mismatch is not an
-// error condition; callers map it to a generic 401.
+// VerifyPassword: a mismatch is not an error; callers map it to a generic 401.
 func VerifyPassword(hash, p string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(p)) == nil
 }

@@ -1,11 +1,6 @@
-// Resolves the user's theme mode (system/light/dark) into concrete colors and a
-// Paper theme, loads Inter, and exposes everything through useTheme(). This is
-// the ONLY place components should get colors from — never import lightColors /
-// darkColors directly, or dark mode will silently break.
-//
-// Mode preference persists in the SQLite config_cache (no extra dependency).
-// Hydration and persistence are guarded so web/test environments without native
-// SQLite degrade to the system theme instead of crashing.
+// Resolves the user's theme mode into concrete colors and a Paper theme, loads Inter, and exposes
+// them via useTheme() — the ONLY place components get colors from (never import lightColors/
+// darkColors; dark mode silently breaks). Mode persists in config_cache; web/tests fall back to system.
 import React, {
   createContext,
   useContext,
@@ -105,8 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     Inter_700Bold,
   });
 
-  // Hydrate the saved mode once, then mark ready so persistence doesn't clobber
-  // the saved value with the initial 'system' default on first render.
+  // Hydrate the saved mode once before marking ready, so persistence can't clobber it.
   useEffect(() => {
     const saved = getPreference<ThemeMode>(THEME_KEY);
     if (saved === 'light' || saved === 'dark' || saved === 'system') {
@@ -123,15 +117,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resolved: ResolvedTheme =
     mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
   const isDark = resolved === 'dark';
-  // Per-SACCO branding (D9) overlaid on the refined default theme. Empty fields
-  // fall through to the default tokens, so an unbranded/offline SACCO is unchanged.
+  // Overlay per-SACCO branding (D9); empty fields fall through, so unbranded/offline is unchanged.
   const branding = useResolvedBranding();
 
   const value = useMemo<ThemeContextValue>(() => {
     const colors = applyBrand(isDark ? darkColors : lightColors, branding, isDark);
     const basePaper = isDark ? paperDarkTheme : paperLightTheme;
-    // Carry the tenant brand onto Paper's primary/secondary/tertiary so Paper
-    // components (dialogs, menus) match; surfaces stay from the base theme.
+    // Carry the tenant brand onto Paper's primary/secondary/tertiary; surfaces stay from base.
     const paper: MD3Theme =
       branding.primary_color || branding.secondary_color || branding.accent_color
         ? {
@@ -157,8 +149,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     };
   }, [mode, resolved, isDark, branding, setMode]);
 
-  // Brief splash while Inter loads / preference hydrates. fontError still lets
-  // the app render with fallback fonts rather than hanging.
+  // Brief splash while Inter loads/hydrates; fontError still renders with fallback fonts.
   if (!ready || (!fontsLoaded && !fontError)) return null;
 
   return (

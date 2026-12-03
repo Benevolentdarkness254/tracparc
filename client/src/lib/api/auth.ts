@@ -1,8 +1,5 @@
-// Authentication calls and the sign-in flow. Passwords are the everyday
-// credential; one-time codes cover first sign-in, password reset and the
-// 30-day re-verification (D10). After verify/login, tokens are stored and the
-// identity store is hydrated from the JWT claims so role-gated UI is available
-// immediately, before any profile fetch.
+// Auth calls and the sign-in flow: passwords everyday, OTPs for first sign-in, reset and
+// 30-day re-verification (D10). After verify/login, identity is hydrated from JWT claims.
 import { api } from './client';
 import { tokenStore } from '../auth/tokenStore';
 import { useAuthStore } from '../auth/authStore';
@@ -17,8 +14,7 @@ export interface TokenPair {
   refresh_token: string;
 }
 
-// Step-up response carries only an access token (suv claim) — never a refresh
-// token — because it elevates the CURRENT session, it doesn't open a new one.
+// Step-up carries only an access token (suv claim): it elevates the CURRENT session.
 export interface StepUpPair {
   access_token: string;
   step_up: true;
@@ -36,8 +32,7 @@ export async function verifyOtp(phone: string, code: string, purpose?: 'stepup')
   return data;
 }
 
-// Step-up verification for sensitive actions (loss report). Stores ONLY the
-// elevated access token; the session's refresh token is untouched.
+// Stores ONLY the elevated access token; the session's refresh token is untouched.
 export async function verifyStepUp(phone: string, code: string): Promise<StepUpPair> {
   const { data } = await api.post<StepUpPair>('/v1/auth/otp/verify', { phone, code, purpose: 'stepup' });
   tokenStore.setAccess(data.access_token);
@@ -45,18 +40,14 @@ export async function verifyStepUp(phone: string, code: string): Promise<StepUpP
   return data;
 }
 
-// Everyday sign-in. Throws with the server's error body attached — callers
-// branch on `apiErrorCode(err).code` (password_not_set / account_locked /
-// reverification_required).
+// Throws with the server's error body attached; callers branch on apiErrorCode(err).code.
 export async function login(phone: string, password: string): Promise<TokenPair> {
   const { data } = await api.post<TokenPair>('/v1/auth/login', { phone, password });
   await adoptTokens(data);
   return data;
 }
 
-// Create or change the account password. First-time creation (no password yet)
-// requires a fresh OTP verification within the last 10 minutes (JWT `suv`);
-// changing an existing password requires the current one.
+// Creating a password requires a fresh OTP (JWT `suv`); changing one requires the current password.
 export async function setPassword(newPassword: string, currentPassword?: string): Promise<void> {
   await api.post('/v1/auth/password', {
     new_password: newPassword,
@@ -69,17 +60,14 @@ export async function getMyCredentials(): Promise<CredentialsStatus> {
   return data;
 }
 
-// Store a freshly obtained token pair and derive identity from the access JWT.
 export async function adoptTokens(pair: TokenPair): Promise<void> {
   tokenStore.setAccess(pair.access_token);
   await tokenStore.setRefresh(pair.refresh_token);
   useAuthStore.getState().hydrateFromAccess(pair.access_token);
 }
 
-// A SACCO the signed-in person belongs to, and the role they hold there.
-// A person is global (D17): a customer can belong to several SACCOs, while a
-// staff role belongs to exactly one. `platform` is separate — TracPrac's own
-// staff belong to no SACCO.
+// A person is global (D17): a customer may belong to several SACCOs, a staff
+// role to exactly one. `platform` is separate — TracPrac staff belong to no SACCO.
 export interface Membership {
   sacco_id: number;
   sacco_name: string;
@@ -101,7 +89,6 @@ export interface MembershipsResponse {
   current: WorkspaceSummary;
 }
 
-// The account area reads who the caller is and where they may work.
 export async function getMyMemberships(): Promise<MembershipsResponse> {
   const { data } = await api.get<MembershipsResponse>('/v1/my/memberships');
   return data;
@@ -114,24 +101,25 @@ export interface WorkspaceToken {
   role: string;
 }
 
-// Move the CURRENT session to another workspace: "platform" for TracPrac's
-// staff, or a SACCO id the caller belongs to. Only the access token changes —
-// the refresh token still opens the sign-in default, so a switched session
-// lasts one access-token lifetime.
+// Moves the CURRENT session; only the access token changes, so it lasts one token lifetime.
 export async function switchWorkspace(workspace: 'platform' | number): Promise<WorkspaceToken> {
   const { data } = await api.post<WorkspaceToken>('/v1/auth/switch-workspace', { workspace });
   tokenStore.setAccess(data.access_token);
   useAuthStore.getState().hydrateFromAccess(data.access_token);
-  // The cache belonged to the old scope; drop it so no screen keeps showing
-  // rows the new workspace may not contain.
-  queryClient.clear();
+  // Reset the cache so no screen keeps rows from the old scope; resetQueries refetches them.
+  await queryClient.resetQueries();
   return data;
 }
 
-// Every SACCO on the platform — the tech admin's cross-SACCO view.
+// Every SACCO; slug + staff_count separate an onboarded tenant from an idle one (D21).
 export interface PlatformSacco {
   id: number;
   name: string;
+  slug: string;
+  tagline: string;
+  contact_phone: string;
+  public_signup: boolean;
+  staff_count: number;
   created_at: string;
 }
 

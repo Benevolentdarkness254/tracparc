@@ -1,6 +1,5 @@
-// Packet S09 — customer rewards view. Contract: GET /v1/my/loyalty (api.md §7).
-// Display-only: tiers count DELIVERED PARCELS, not kg, so there is no weight
-// anywhere on this screen. Points ledger is append-only server data.
+// Customer rewards (display-only): tiers count DELIVERED PARCELS, not kg; the
+// points ledger is append-only server data.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -21,9 +20,7 @@ import type { LoyaltyEntry } from '../../src/lib/api/endpoints';
 export default function LoyaltyScreen() {
   const { colors } = useTheme();
   const { data, isLoading, isError, refetch } = useLoyalty();
-  // The server contract is an array, but a ledger with no rows used to be
-  // serialised as null; treating it as empty keeps the screen from crashing
-  // on that boundary (and on any older API build).
+  // A ledger with no rows used to serialise as null; treat both as empty.
   const entries = data?.entries ?? [];
 
   const renderRow = ({ item, index }: { item: LoyaltyEntry; index: number }) => {
@@ -51,7 +48,6 @@ export default function LoyaltyScreen() {
       {isLoading ? (
         <LoadingState label="Loading rewards…" testID="loyalty-loading" />
       ) : isError || !data ? (
-        // testID="loyalty" makes ErrorState derive the required `loyalty-retry` testID.
         <ErrorState
           message="Could not load rewards."
           onRetry={() => void refetch()}

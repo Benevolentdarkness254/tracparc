@@ -1,6 +1,5 @@
-// Custody-log timeline motif: a 2px rail with a dot per event, latest highlighted.
-// Read-only by design — the custody log is append-only and never edited in the UI.
-// Colors come from the resolved theme via useTheme(); geometry is mode-agnostic.
+// Custody-log timeline, read-only by design: the log is append-only and never
+// edited in the UI.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -47,7 +46,6 @@ export function Timeline({
         const latest = i === 0;
         return (
           <View key={ev.id ?? `${ev.event_type}-${i}`} style={styles.row}>
-            {/* Rail + dot column */}
             <View style={styles.railCol}>
               <View
                 style={[
@@ -62,7 +60,6 @@ export function Timeline({
                 <View style={[styles.rail, { backgroundColor: colors.outlineVariant }]} />
               )}
             </View>
-            {/* Event detail */}
             <View style={styles.body}>
               <Text
                 style={[

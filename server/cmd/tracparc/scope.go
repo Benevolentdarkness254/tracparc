@@ -1,24 +1,8 @@
 package main
 
-// Session scopes (D17) — the reading helpers.
-//
-// A session's SCOPE says which world the caller acts in; the ROLE says what
-// they may do there:
-//
-//   - tenant   — SACCO staff, locked to exactly one SACCO. Everything they
-//     read or write is inside that tenant transaction, so RLS bounds it.
-//   - network  — a customer. They are NOT locked to one SACCO: their own
-//     records span every SACCO they belong to (they send through one and
-//     receive through another), and a write names the SACCO it acts in.
-//   - platform — TracPrac's own staff (the tech admin), who serve every
-//     SACCO. Their token still carries one active SACCO so the tenant-scoped
-//     endpoints work unchanged; the cross-SACCO view is the platform list.
-//
-// The customer case is implemented by RUNNING the existing, tenant-scoped
-// queries once per SACCO the customer belongs to, rather than by adding a
-// parallel set of cross-tenant doors. Each read stays inside a transaction
-// whose app.sacco_id is a SACCO the caller demonstrably belongs to, so RLS
-// still does the isolating and the query text stays exactly one query.
+// Session scopes (D17): the scope says which world a session acts in, the role
+// says what it may do there. The customer case runs the existing tenant-scoped
+// queries once per SACCO the customer belongs to, so RLS still isolates reads.
 
 import (
 	"context"
@@ -34,12 +18,8 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// callerSaccos returns the SACCO tenants a request may read.
-//
-//   - tenant scope:   exactly the token's SACCO.
-//   - platform scope: the SACCO the token names (the platform admin works
-//     inside one tenant at a time; the platform list gives the wide view).
-//   - network scope:  EVERY SACCO the customer belongs to.
+// callerSaccos returns the SACCO tenants a request may read: the token's SACCO
+// for staff, every membership for a network customer.
 func callerSaccos(ctx context.Context, pool *db.Pool, id identity) ([]int64, error) {
 	if id.Scope != auth.ScopeNetwork {
 		if id.SACCOID == 0 {
@@ -71,16 +51,11 @@ func callerSaccos(ctx context.Context, pool *db.Pool, id identity) ([]int64, err
 	return out, nil
 }
 
-// errStopWalk ends a forEachCallerSacco walk early WITHOUT failing it. It is
-// used when the answer is already known — a profile row, say — and the
-// remaining SACCOs would only repeat it.
+// errStopWalk ends a forEachCallerSacco walk early without failing it.
 var errStopWalk = errors.New("stop walk")
 
-// forEachCallerSacco runs fn inside one tenant transaction per SACCO the
-// caller may read, in the order the memberships were listed. A failure in
-// any one of them stops the walk and is returned — a partial answer is
-// never returned as if it were complete. errStopWalk is not a failure: it
-// ends the walk and leaves the answer already gathered intact.
+// forEachCallerSacco runs fn in one tenant transaction per readable SACCO; a
+// failure in any one stops the walk rather than returning a partial answer.
 func forEachCallerSacco(ctx context.Context, pool *db.Pool, id identity,
 	fn func(tx db.Tx, saccoID int64) error) error {
 	saccos, err := callerSaccos(ctx, pool, id)
@@ -101,10 +76,8 @@ func forEachCallerSacco(ctx context.Context, pool *db.Pool, id identity,
 	return nil
 }
 
-// primarySacco returns the SACCO a session acts in by default: the token's
-// SACCO for staff, and the caller's first membership for a customer whose
-// records span every SACCO they belong to. It is used where a write must
-// name exactly one tenant — filing an issue report, for instance.
+// primarySacco returns the tenant a write acts in by default: the token's
+// SACCO for staff, the caller's first membership for a customer.
 func primarySacco(ctx context.Context, pool *db.Pool, id identity) (int64, error) {
 	saccos, err := callerSaccos(ctx, pool, id)
 	if err != nil {
@@ -116,20 +89,10 @@ func primarySacco(ctx context.Context, pool *db.Pool, id identity) (int64, error
 	return saccos[0], nil
 }
 
-// writeSacco settles the tenant a WRITE acts in.
-//
-//   - tenant / platform — the token's SACCO. A staff write never names a
-//     different tenant: the switch happens by minting a new token, not by
-//     putting a SACCO id in a request body, so a typo cannot cross tenants.
-//   - network — the customer names the SACCO in the body. If they already
-//     belong there, that is the tenant. If they do not, a public-signup
-//     SACCO is joined automatically with source 'transaction' (D18): sending
-//     a first parcel IS doing business with that SACCO, and making the
-//     customer leave the form to press "join" first would be a dead end.
-//     Omitting the SACCO is allowed only when the answer is unambiguous
-//     (exactly one membership); a customer who deals with several SACCOs must
-//     say which one, because guessing would file the parcel under the wrong
-//     SACCO's log.
+// writeSacco settles the tenant a write acts in. A staff write never names a
+// different tenant; a customer names one, and an unknown public-signup SACCO is
+// joined automatically with source 'transaction' (D18). Omitting the SACCO is
+// allowed only when the caller's membership is unambiguous.
 func writeSacco(ctx context.Context, pool *db.Pool, id identity, requested int64) (int64, error) {
 	if id.Scope != auth.ScopeNetwork {
 		if requested != 0 && requested != id.SACCOID {
@@ -171,10 +134,7 @@ func writeSacco(ctx context.Context, pool *db.Pool, id identity, requested int64
 	}
 }
 
-// membershipRole reads the role a person holds at one SACCO. It answers the
-// "who is this person HERE" question that the old users.role_id column used
-// to answer globally — a role is a property of the belonging, not of the
-// person.
+// membershipRole reads the role a person holds at one SACCO (D17).
 func membershipRole(ctx context.Context, tx db.Tx, userID, saccoID int64) (string, error) {
 	var role string
 	err := tx.QueryRow(ctx, `
@@ -189,9 +149,7 @@ func membershipRole(ctx context.Context, tx db.Tx, userID, saccoID int64) (strin
 	return role, err
 }
 
-// platformSaccos lists every SACCO on the platform. Only TracPrac staff see
-// it: it is the one cross-tenant read a platform admin gets, and it exists
-// so the admin can pick which tenant to work in.
+// platformSaccos lists every SACCO on the platform, for TracPrac staff only.
 func platformSaccos(ctx context.Context, pool *db.Pool) ([]platformSacco, error) {
 	var out []platformSacco
 	err := db.InTx(ctx, pool, func(tx db.Tx) error {
@@ -215,7 +173,6 @@ func platformSaccos(ctx context.Context, pool *db.Pool) ([]platformSacco, error)
 	return out, nil
 }
 
-// platformSacco is one row of the platform's SACCO list.
 type platformSacco struct {
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
@@ -223,13 +180,6 @@ type platformSacco struct {
 }
 
 // sessionWorkspace settles the SACCO a freshly minted token names.
-//
-//   - tenant   — the SACCO the membership is in.
-//   - network  — none: a customer session names no SACCO, because their
-//     records span every SACCO they belong to.
-//   - platform — TracPrac staff serve every SACCO, but the token still names
-//     ONE so the tenant-scoped endpoints keep working. At sign-in it is the
-//     first SACCO on the platform; the workspace switcher moves it later.
 func sessionWorkspace(ctx context.Context, pool *db.Pool, saccoID int64, scope string) (int64, error) {
 	switch scope {
 	case auth.ScopeNetwork:
@@ -251,18 +201,47 @@ func sessionWorkspace(ctx context.Context, pool *db.Pool, saccoID int64, scope s
 	}
 }
 
-// resolveWorkspace turns a requested workspace into the scope, SACCO and
-// role the next token must carry.
-//
-//   - "platform" — TracPrac staff only. The SACCO is the one the token
-//     already names (the admin's working tenant).
-//   - a SACCO id — a customer or SACCO staff member must hold an ACTIVE
-//     membership there; the role is the role they hold THERE. TracPrac staff
-//     are free to work in ANY SACCO (D17: they serve all of them), so their
-//     workspace keeps the platform scope and simply moves the working tenant.
-//
-// This is the authorisation gate for the switcher: a token cannot be used
-// to mint a session in a SACCO the caller does not belong to.
+// effectiveWorkspace settles the scope, SACCO and role a session acts in. The
+// person's last chosen workspace wins while it still holds (D22); with no
+// stored choice — or one that no longer holds — the sign-in default stands.
+func effectiveWorkspace(ctx context.Context, pool *db.Pool, userID, saccoID int64, scope, role string) (string, int64, string, error) {
+	var storedScope, storedRole string
+	var storedSacco int64
+	err := db.InTx(ctx, pool, func(tx db.Tx) error {
+		return tx.QueryRow(ctx,
+			`SELECT scope, sacco_id, role FROM auth_workspace_of($1)`, userID).
+			Scan(&storedScope, &storedSacco, &storedRole)
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// No stored choice, or one that no longer holds: the default stands.
+	case err != nil:
+		return scope, saccoID, role, err
+	case storedScope == scope:
+		return storedScope, storedSacco, storedRole, nil
+	}
+	switch scope {
+	case auth.ScopeNetwork:
+		return auth.ScopeNetwork, 0, role, nil
+	case auth.ScopePlatform:
+		if saccoID != 0 {
+			return auth.ScopePlatform, saccoID, role, nil
+		}
+		saccos, err := platformSaccos(ctx, pool)
+		if err != nil {
+			return scope, saccoID, role, err
+		}
+		if len(saccos) == 0 {
+			return auth.ScopePlatform, 0, role, nil
+		}
+		return auth.ScopePlatform, saccos[0].ID, role, nil
+	default:
+		return auth.ScopeTenant, saccoID, role, nil
+	}
+}
+
+// resolveWorkspace turns a requested workspace into the scope, SACCO and role
+// the next token carries — the authorisation gate for the switcher.
 func resolveWorkspace(ctx context.Context, pool *db.Pool, id identity,
 	target string) (scope string, saccoID int64, role string, err error) {
 	if target == "platform" {
@@ -276,9 +255,8 @@ func resolveWorkspace(ctx context.Context, pool *db.Pool, id identity,
 		return "", 0, "", &apiError{http.StatusBadRequest, "workspace must be a SACCO id or \"platform\""}
 	}
 	if id.Scope == auth.ScopePlatform {
-		// No membership is required: TracPrac staff serve every SACCO. The
-		// SACCO must still exist, so a typo cannot mint a token naming a
-		// tenant that is not there.
+		// No membership required: TracPrac staff serve every SACCO, but the
+		// SACCO must still exist so a typo cannot mint a token.
 		var exists bool
 		if err := db.InTx(ctx, pool, func(tx db.Tx) error {
 			return tx.QueryRow(ctx,
@@ -321,7 +299,6 @@ func resolveWorkspace(ctx context.Context, pool *db.Pool, id identity,
 	return auth.ScopeTenant, saccoID, role, nil
 }
 
-// parseSaccoID reads a SACCO id from a request field.
 func parseSaccoID(s string) (int64, error) {
 	id, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || id <= 0 {

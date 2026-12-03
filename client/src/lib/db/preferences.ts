@@ -1,7 +1,5 @@
-// Best-effort key/value persistence in the app SQLite config_cache (no extra
-// dependency — reuses the outbox database). Used for lightweight UI preferences
-// such as the theme mode. Every call is guarded: on web or in tests where native
-// SQLite is unavailable we degrade silently instead of crashing the UI.
+// Best-effort key/value persistence in the app SQLite config_cache (reuses the outbox DB);
+// guarded so web/tests without native SQLite degrade silently.
 import { openAppDatabase } from './adapter';
 import type { SqliteDatabase } from './types';
 

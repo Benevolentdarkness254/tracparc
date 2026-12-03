@@ -1,15 +1,7 @@
-// Load vehicle — the depot counter hands parcels over to a vehicle.
-//
-// Dispatching is the depot's hand-over: the parcel physically leaves the
-// counter here, so only depot staff may originate `dispatched` (the crew
-// records the journey instead). The server's state machine accepts a dispatch
-// only after the parcel's ID was issued, so a parcel that has not reached
-// `id_issued` is listed but not selectable — the client never offers an event
-// the API would refuse.
-//
-// Every dispatch is queued on the device through captureCustody() (outbox),
-// so a load survives a dead connection; nothing here writes to the server
-// directly.
+// Load vehicle: only depot staff originate `dispatched`, and the server accepts
+// one only after the parcel's ID was issued — the client never offers an event
+// the API would refuse. Every dispatch is queued via captureCustody() (outbox),
+// so a load survives a dead connection.
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -56,14 +48,13 @@ export default function ManifestScreen() {
     queryFn: endpoints.getDepots,
     enabled: isStaff,
   });
-  // The on-board load is derived from the custody log by the server.
+  // The on-board load is derived from the custody log server-side.
   const manifestQuery = useQuery({
     queryKey: ['vehicle-manifest', vehicleId],
     queryFn: () => endpoints.getVehicleManifest(Number(vehicleId)),
     enabled: isStaff && !!vehicleId,
   });
-  // The depot queue also caches each parcel's id, so a dispatch can be queued
-  // offline against a parcel the handler never scanned.
+  // The depot queue caches parcel ids, so a dispatch can be queued offline.
   const depotParcelsQuery = useDepotParcels(isStaff);
 
   const vehicleOptions: SelectOption[] = (vehiclesQuery.data ?? []).map((v) => ({
@@ -146,8 +137,7 @@ export default function ManifestScreen() {
   );
 
   const renderDepotRow = (parcel: StaffParcel) => {
-    // The server allows `dispatched` only after the ID was issued; anything
-    // earlier is still waiting for price, payment or the ID at the counter.
+    // `dispatched` requires the ID; earlier parcels wait for price or payment.
     const ready = parcel.last_event === 'id_issued';
     const isPicked = picked.includes(parcel.id);
     return (
@@ -227,8 +217,7 @@ export default function ManifestScreen() {
               testID="manifest-depot"
             />
           ) : (
-            // No depot registry yet: the server accepts any depot name while
-            // the registry is empty, so the counter keeps working.
+            // No depot registry yet: free text keeps the counter working.
             <FormField
               label="Origin depot"
               value={depot ?? ''}

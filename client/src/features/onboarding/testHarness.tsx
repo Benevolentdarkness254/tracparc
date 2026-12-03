@@ -1,10 +1,5 @@
-// Shared harness for the onboarding screen tests.
-//
-// Each test file mounts exactly one screen state. The API modules and the
-// router are mocked here so a screen's test file contains only the behaviour
-// it is proving (D18, D19). One screen per file is deliberate: RNTL's render
-// result is a single global root, and a second mount in the same file returns
-// a null tree, so the tests stay isolated instead of sharing a root.
+// Shared harness for the onboarding screen tests: API + router mocked, one
+// screen per file (RNTL has a single global root).
 import { fireEvent } from '@testing-library/react-native';
 import * as onboardingApi from '../../lib/api/onboarding';
 import * as authApi from '../../lib/api/auth';
@@ -39,6 +34,7 @@ jest.mock('../../lib/api/onboarding', () => ({
 jest.mock('../../lib/api/auth', () => ({
   requestOtp: jest.fn(),
   getPlatformSaccos: jest.fn(),
+  getMyCredentials: jest.fn(),
 }));
 
 jest.mock('../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
@@ -69,6 +65,7 @@ export const mockLink = onboardingApi.getOnboardingLink as jest.Mock;
 export const mockInvitationOtp = onboardingApi.requestInvitationOtp as jest.Mock;
 export const mockAccept = onboardingApi.acceptInvitation as jest.Mock;
 export const mockPlatformSaccos = authApi.getPlatformSaccos as jest.Mock;
+export const mockGetMyCredentials = authApi.getMyCredentials as jest.Mock;
 const mockUseAuthStore = useAuthStore as unknown as jest.Mock;
 
 export const identity: {
@@ -84,14 +81,11 @@ export function visitor() {
   identity.current = null;
 }
 
-// A press whose handler awaits must run inside an async act scope: the
-// handler's continuation (setBusy(false), a router call) is the part that
-// would otherwise land after the test and poison the next render.
+// A press whose handler awaits must run inside an async act scope, else its
+// continuation lands after the test and poisons the next render.
 export async function press(view: { getByTestId: (id: string) => any }, testID: string) {
   const element = view.getByTestId(testID);
-  // @expo/ui's native adapter exposes the button callback as `onButtonPress`;
-  // react-native elements use `onPress`. Awaiting the handler's return value
-  // lets the screen's async state updates finish inside the test.
+  // @expo/ui uses onButtonPress; react-native elements use onPress.
   if (typeof element?.props?.onButtonPress === 'function') {
     await element.props.onButtonPress();
   } else if (typeof element?.props?.onClick === 'function') {
@@ -101,8 +95,7 @@ export async function press(view: { getByTestId: (id: string) => any }, testID: 
   }
 }
 
-// resetOnboardingMocks restores the happy-path implementations. It is called
-// from each test file's beforeEach.
+// Restores the happy-path implementations; each test calls it in beforeEach.
 export function resetOnboardingMocks() {
   jest.clearAllMocks();
   mockRouteParams.current = {};
@@ -128,8 +121,7 @@ export function resetOnboardingMocks() {
       public_signup: false,
     },
   ]);
-  // The signup screen names the SACCO it was opened for, so the profile door
-  // is mocked too; without it that line never renders.
+  // The signup screen names its SACCO, so the profile door is mocked too.
   mockPublicSacco.mockResolvedValue({
     id: 1,
     name: 'Test Umoja Shuttle',
@@ -139,6 +131,13 @@ export function resetOnboardingMocks() {
     public_signup: true,
   });
   mockRequestOtp.mockResolvedValue(undefined);
+  // The default account is a new one: no password yet, so the signup flow
+  // routes to /set-password.
+  mockGetMyCredentials.mockResolvedValue({
+    password_set: false,
+    reauth_due: false,
+    phone: '+254700000004',
+  });
   mockSignup.mockResolvedValue({
     access_token: 'a',
     refresh_token: 'r',

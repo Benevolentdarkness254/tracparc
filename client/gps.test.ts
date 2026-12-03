@@ -1,5 +1,4 @@
-// gps.test.ts — exercises the GPS outbox exactly like sync.test.ts does
-// for custody: offline capture, dedup, flaky network, replay, rejection.
+// gps.test.ts — the GPS outbox: offline capture, dedup, flaky network, replay, rejection.
 import assert from "node:assert/strict";
 import {
     captureGps, drainGps, GpsHttpError,
@@ -8,7 +7,6 @@ import {openGpsDatabase} from "./testdb.ts";
 
 const db = openGpsDatabase();
 
-// --- capture three fixes while the device is OFFLINE ---
 const id1 = captureGps(db, {vehicleId: 1, lat: -1.28, lon: 36.82, recordedAt: "2026-11-16T08:00:00Z"});
 const id2 = captureGps(db, {vehicleId: 1, lat: -0.28, lon: 35.29, recordedAt: "2026-11-16T09:00:00Z"});
 captureGps(db, {vehicleId: 2, lat: -0.09, lon: 34.76, recordedAt: "2026-11-16T09:05:00Z"});
@@ -19,9 +17,8 @@ const dup = captureGps(db, {vehicleId: 1, lat: -1.28, lon: 36.82, recordedAt: "2
 assert.equal(dup, null, "duplicate fix deduped at capture");
 console.log("capture: 3 fixes queued offline, duplicate ignored");
 
-// --- a stub server that behaves like ON CONFLICT (vehicle_id, recorded_at) ---
 const seen = new Set<string>();
-let failuresLeft = 2; // the network is down twice
+let failuresLeft = 2;
 
 async function flakyServer(batch: {vehicle_id: number; recorded_at: string}[]) {
     if (failuresLeft > 0) {
@@ -51,9 +48,6 @@ assert.equal(r.sent, 3, "all three fixes sent once the network returns");
 assert.equal(seen.size, 3, "server saw each fix exactly once");
 console.log("drain #3: online -> 3 sent");
 
-// --- lost response: the server recorded the fix but the answer never
-// arrived. The row stays pending; the retry is safe because the server's
-// ON CONFLICT turns the repeat into a duplicate (accepted=0). ---
 captureGps(db, {vehicleId: 1, lat: -1.4, lon: 36.7, recordedAt: "2026-11-16T09:30:00Z"});
 r = await drainGps(db, async (batch) => {
     for (const p of batch) seen.add(`${p.vehicle_id}@${p.recorded_at}`);
@@ -64,7 +58,6 @@ r = await drainGps(db, async () => ({accepted: 0})); // server already has it
 assert.equal(r.sent, 1, "replay with accepted=0 still marks the row sent");
 console.log("replay: lost response retried; accepted=0 counts as success");
 
-// --- domain rejection parks with the reason; 429 stays retryable ---
 captureGps(db, {vehicleId: 99, lat: 0, lon: 0, recordedAt: "2026-11-16T10:00:00Z"});
 r = await drainGps(db, async () => {
     throw new GpsHttpError(400, "unknown vehicle");

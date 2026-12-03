@@ -1,12 +1,4 @@
-// Package branding owns the per-SACCO branding model (ANCHOR §17 D9): the
-// tenant's logo and brand colours, resolved at runtime so a SACCO onboards with
-// its OWN identity instead of ours. It mirrors internal/configsource: all domain
-// logic lives here; cmd/tracparc handlers are HTTP adapters only.
-//
-// Rules inherited from the config mirror (D2):
-//   - rows retire, never delete;
-//   - one ACTIVE branding row per SACCO (retire+insert inside one transaction);
-//   - every read is tenant-scoped (run inside db.WithTx so app_tenant() RLS holds).
+// Package branding owns per-SACCO branding (logo, colours); rows retire, never delete.
 package branding
 
 import (
@@ -21,8 +13,7 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// ErrNotFound reports that the SACCO has no active branding row — the normal
-// case, not a failure. Callers should treat it as "use the bundled default theme".
+// ErrNotFound means the SACCO has no active row; callers use the default theme.
 var ErrNotFound = errors.New("branding: no active row for sacco")
 
 // ValidationError is an operator-input fault and maps to HTTP 400.
@@ -32,8 +23,7 @@ func (e *ValidationError) Error() string { return e.Msg }
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// Branding is the wire and storage shape for a SACCO's brand. Empty fields mean
-// "no override — keep the bundled default token" (offline-first default tier).
+// Branding is the wire/storage shape; empty fields mean "keep the bundled default".
 type Branding struct {
 	LogoURL        string `json:"logo_url"`
 	PrimaryColor   string `json:"primary_color"`
@@ -48,9 +38,7 @@ func (b Branding) IsEmpty() bool {
 		b.SecondaryColor == "" && b.AccentColor == ""
 }
 
-// Validate rejects malformed colours and non-http(s) logo URLs BEFORE anything
-// touches the database, so bad input becomes a 400 and never a CHECK violation
-// mid-transaction. The DB CHECK stays as the backstop.
+// Validate rejects bad input as a 400 before the DB CHECK backstop fires.
 func (b Branding) Validate() error {
 	for _, kv := range [][2]string{
 		{"primary_color", b.PrimaryColor},
@@ -71,8 +59,7 @@ func (b Branding) Validate() error {
 	return nil
 }
 
-// GetActive returns the caller's ACTIVE branding row, or ErrNotFound.
-// sacco_id in WHERE is belt-and-braces; RLS is the real isolation.
+// GetActive: sacco_id in WHERE is belt-and-braces; RLS is the real isolation.
 func GetActive(ctx context.Context, tx db.Tx, saccoID int64) (Branding, error) {
 	var b Branding
 	err := tx.QueryRow(ctx,
@@ -94,10 +81,7 @@ func GetActive(ctx context.Context, tx db.Tx, saccoID int64) (Branding, error) {
 	return b, nil
 }
 
-// Replace sets the SACCO's branding in ONE transaction: retire any active row
-// (D2 retire-never-delete) then insert the new one. The whole point is that a
-// SACCO never has more than one active branding row, and a bad value leaves the
-// old branding untouched — the insert only happens after a passing Validate.
+// Replace retires the active row and inserts the new one in one transaction.
 func Replace(ctx context.Context, tx db.Tx, saccoID, actorID int64, in Branding) error {
 	if err := in.Validate(); err != nil {
 		return err
@@ -118,8 +102,7 @@ func Replace(ctx context.Context, tx db.Tx, saccoID, actorID int64, in Branding)
 	return nil
 }
 
-// RetireActive retires the active branding row so the client falls back to the
-// bundled default theme. retiring an absent row is a no-op, not an error.
+// RetireActive: retiring an absent row is a no-op, not an error.
 func RetireActive(ctx context.Context, tx db.Tx, saccoID int64) error {
 	_, err := tx.Exec(ctx,
 		`UPDATE sacco_branding SET retired_at = now()

@@ -5,8 +5,7 @@ import {
   press,
   resetOnboardingMocks,
 } from '../testHarness';
-// D18: step 1 requests a code with purpose 'signup' for the SACCO the
-// visitor picked, and carries the phone/name to the verification screen.
+// D18: step 1 requests a signup-purpose code for the chosen SACCO.
 import React from 'react';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import SignupScreen from '../../../../app/(auth)/signup';
@@ -22,7 +21,7 @@ it('requests a signup-purpose code for the chosen SACCO', async () => {
   fireEvent.changeText(view.getByTestId('signup-name-input'), 'Grace Wanjiru');
   fireEvent.changeText(view.getByTestId('signup-phone-input'), '0700000004');
   // The press must see both fields: assert they committed first, or the
-  // handler still closes over the empty state and refuses locally.
+  // handler closes over the empty state and refuses locally.
   await waitFor(() => expect(view.getByTestId('signup-name-input').props.value).toBe('Grace Wanjiru'));
   await waitFor(() => expect(view.getByTestId('signup-phone-input').props.value).toBe('0700000004'));
   await press(view, 'signup-submit');

@@ -1,13 +1,5 @@
-// Capture landing — the entry point of the custody capture flow.
-//
-// The capture form itself lives at /custody/[code]: a parcel code is addressed,
-// never a free-text event. This screen gives staff two ways in:
-//   • tap a parcel from their scope (the crew's on-board load, the depot's
-//     counter queue) — the code→id mapping is already cached by the list;
-//   • type a code off a label — the parcel is looked up once so the capture
-//     can address it offline afterwards.
-// The lookup is the only network call here; the capture itself is queued on
-// the device by /custody/[code] and survives a dead connection.
+// Capture landing: pick a parcel from your scope or type a code off a label. The
+// lookup is the only network call; the capture itself is queued on the device.
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -132,8 +124,7 @@ export default function CustodyLanding() {
         {isCrew ? 'On board' : 'At the depot'}
       </Text>
       {isCrew && vehicle.data && vehicle.data.vehicle_id == null ? (
-        // A crew member with no truck has no load: the roster, not the day's
-        // work, decides which vehicle they drive (D12).
+        // No truck, no load: the roster decides the vehicle (D12), not the day's work.
         <Text testID="capture-landing-no-vehicle" style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
           You have no vehicle assigned — ask the depot to put you on a truck. Until then there is no load to
           work on.

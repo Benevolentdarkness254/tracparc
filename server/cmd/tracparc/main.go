@@ -1,11 +1,5 @@
-// Command tracparc is the TracPrac API server: a single Go binary that
-// receives custody events from clients and serves parcel status derived
-// from the append-only event log.
-//
-// Startup order is deliberate — config, then database, then routes — so the
-// process fails fast on a misconfigured environment instead of serving
-// traffic it cannot handle. Shutdown is graceful: SIGINT/SIGTERM stop
-// accepting connections and in-flight requests get a short drain window.
+// Command tracparc is the TracPrac API server: a single binary that ingests
+// custody events and serves parcel status derived from the append-only log.
 package main
 
 import (
@@ -42,29 +36,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// identity is the acting principal for a request. SACCOID is not
-// decorative: it is passed into every db.WithTx call, where
-// set_config('app.sacco_id', ...) is what makes PostgreSQL RLS scope all
-// queries to the caller's SACCO. Role is enforced by the custody pipeline's
-// authority matrix (custody.eventRoles) and by postPositions — a rule in a
-// handler alone would not be enforcement.
+// identity is the acting principal. SACCOID feeds every db.WithTx call, where
+// set_config('app.sacco_id') makes RLS scope the queries; Role is enforced by
+// the custody pipeline, not by a rule in a handler.
 type identity struct {
 	UserID  int64
 	SACCOID int64
 	Role    string
-	// Scope says WHICH WORLD the session acts in (D17): "tenant" for SACCO
-	// staff locked to one SACCO, "network" for a customer whose records span
-	// every SACCO they belong to, "platform" for TracPrac's own staff. The
-	// role says what they may DO; the scope says where.
+	// Scope says which world the session acts in (D17): role says what, scope says where.
 	Scope string
-	// OTPVerifiedAt is the JWT's `suv` claim: when the caller last
-	// completed an OTP verification. Zero means the session came from a
-	// password login (or DevAuth) and is too old for step-up gated actions.
+	// OTPVerifiedAt is the JWT `suv` claim; zero means a password login, too old for step-up.
 	OTPVerifiedAt time.Time
 }
 
-// identityKey is the gin context key under which the authenticate
-// middleware stores the identity for later retrieval by handlers.
 const identityKey = "tracparc.identity"
 
 var (
@@ -75,10 +59,8 @@ var (
 	errParcelRejected         = errors.New("parcel registration rejected")
 )
 
-// apiError carries an HTTP status + message out of a db.WithTx closure so a
-// handler can map a domain rejection (forbidden, bad transition, missing
-// field) to the right response without a sentinel per case. SQL failures
-// still return plain errors and become a masked 500.
+// apiError carries an HTTP status and message out of a db.WithTx closure;
+// plain errors become a masked 500.
 type apiError struct {
 	status int
 	msg    string
@@ -86,9 +68,6 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.msg }
 
-// respondError maps a handler error onto the wire. A domain rejection
-// (apiError) keeps its status and message; anything else is logged and
-// masked as a 500 so internals never leak.
 func respondError(c *gin.Context, err error, what string) {
 	var apiErr *apiError
 	if errors.As(err, &apiErr) {
@@ -100,14 +79,8 @@ func respondError(c *gin.Context, err error, what string) {
 }
 
 func main() {
-	// -health turns the binary into its own health probe: it GETs the
-	// configured /healthz and exits 0 (healthy) or 1 (not). The container
-	// runtime image is distroless — no shell, no curl — so the image's
-	// HEALTHCHECK has to be the binary itself. An orchestrator then learns
-	// the API is serving before it publishes the service, instead of
-	// guessing with a sleep. The address comes from the same
-	// TRACPARC_HTTP_ADDR the server listens on, so the probe cannot drift
-	// away from the listener.
+	// -health makes the binary its own probe: the runtime image is distroless,
+	// so there is no shell or curl, and the address is the listener's own.
 	health := flag.Bool("health", false, "probe the configured /healthz and exit (0 healthy, 1 not)")
 	flag.Parse()
 	if *health {
@@ -132,11 +105,8 @@ func main() {
 	}
 	defer pool.Close()
 
-	// The notification dispatcher runs on its OWN connection as the
-	// maintenance role: it must see every tenant's pending rows, which the
-	// RLS-scoped app role cannot. Cross-tenant work belongs to the
-	// maintenance role, never the request path (§6.5). Empty URL disables
-	// the worker; custody recording never depends on it.
+	// The dispatcher runs on its own maintenance-role connection to see every
+	// tenant's pending rows, which the RLS-scoped app role cannot.
 	if cfg.NotifyDatabaseURL != "" {
 		notifyPool, err := db.Connect(ctx, cfg.NotifyDatabaseURL)
 		if err != nil {
@@ -144,8 +114,7 @@ func main() {
 			os.Exit(1)
 		}
 		defer notifyPool.Close()
-		// Twilio when configured (TRACPARC_TWILIO_ACCOUNT_SID/_AUTH_TOKEN/_FROM);
-		// otherwise log-only. A trial account only delivers to verified numbers.
+		// Twilio when configured, otherwise log-only.
 		sender := notify.Sender(notify.LogSender{})
 		if tw := notify.TwilioFromEnv(); tw != nil {
 			sender = tw
@@ -158,9 +127,8 @@ func main() {
 
 	r := NewRouter(cfg, pool)
 
-	// ListenAndServe runs in its own goroutine so main can block on the
-	// signal context instead. A listen failure (e.g. port already in use)
-	// cancels the context, tearing down startup cleanly.
+	// Serve in a goroutine so main can block on the signal context; a listen
+	// failure cancels the context and tears startup down.
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: r}
 	go func() {
 		slog.Info("listening", "addr", cfg.HTTPAddr)
@@ -172,10 +140,8 @@ func main() {
 	}()
 	<-ctx.Done()
 
-	// Graceful shutdown: stop accepting new connections and give in-flight
-	// requests a short drain window. Five seconds matches the patience of
-	// mobile clients retrying on reconnect — hanging longer would delay
-	// rollout for little benefit.
+	// Stop accepting connections and drain for five seconds — the retry
+	// patience of mobile clients.
 	shutdown, cancel := context.WithTimeout(context.Background(),
 		5*time.Second)
 	defer cancel()
@@ -183,15 +149,8 @@ func main() {
 	slog.Info("stopped")
 }
 
-// healthcheck probes the server's own /healthz endpoint and exits with the
-// answer: 0 when the API is serving, 1 when it is not. It never touches the
-// database — the probe asks "is this process answering requests", which is
-// what an orchestrator needs to decide whether to route traffic here.
-//
-// The listener address is resolved the way the server resolves it: an empty
-// value means the default ":8080", and a wildcard host ("", "0.0.0.0",
-// "::") is dialled on loopback because that is where the local listener
-// actually answers.
+// healthcheck probes the configured /healthz and exits 0 when serving, 1 when
+// not. A wildcard host is dialled on loopback, where the listener answers.
 func healthcheck(addr string) {
 	if addr == "" {
 		addr = ":8080"
@@ -217,24 +176,11 @@ func healthcheck(addr string) {
 		fmt.Fprintf(os.Stderr, "health: %s returned %s\n", url, resp.Status)
 		os.Exit(1)
 	}
-	// A healthy answer ends the process here: the probe must not fall
-	// through into the server's startup path (which would need a database
-	// connection the probe deliberately does not make).
 	os.Exit(0)
 }
 
-// NewRouter builds the complete HTTP router. Extracted from main so the
-// integration suite can construct the REAL router in-process against a test
-// database with httptest — no divergent "test routes" that drift from
-// production. Every route lives here; main only owns process lifecycle
-// (config, DB connections, notify worker, signal handling, graceful stop).
-// cors lets the Expo Go client call the API from a different origin. In dev the
-// app is served by Metro on :8082 and the API is on :8081 — different ports are
-// different origins, so fetch sends an OPTIONS preflight before each JSON POST.
-// Without this middleware Gin answers OPTIONS with 404, the preflight fails, and
-// the client reports a misleading "Network unavailable" instead of the real
-// cause. A dev-only convenience: the native app and production web build are
-// same-origin, so no credentials are reflected and no cookies are involved.
+// NewRouter builds the real router so the integration suite exercises
+// production routes. cors lets the dev Expo Go client clear its preflight.
 func cors() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
@@ -257,31 +203,23 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery(), cors(), requestLog())
 
-	// Health check is outside every group: orchestrators and load
-	// balancers probe it without credentials.
 	r.GET("/healthz", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 
-	// public: auth and the recipient's tracking pages. The code resolves
-	// on its own (C5) — no identity, and the SECURITY DEFINER doors strip
-	// everything sensitive inside SQL, not in the handler.
-	// OTP SMS delivery uses Twilio when TRACPARC_TWILIO_* is set; otherwise nil
-	// (log-only in dev/expose mode, never errors out).
+	// Public: auth and tracking. The code resolves on its own, and the
+	// SECURITY DEFINER doors strip sensitive fields inside SQL.
 	var otpSender notify.Sender
 	if tw := notify.TwilioFromEnv(); tw != nil {
 		otpSender = tw
 	}
 	r.POST("/v1/auth/otp", rateLimit(5, cfg.DisableRateLimit), requestOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
 	r.POST("/v1/auth/otp/verify", rateLimit(10, cfg.DisableRateLimit), verifyOtp(pool))
-	// Public customer onboarding (D18): the directory, one SACCO profile,
-	// and the signup exchange. All anonymous by design; the OTP is the
-	// proof of phone ownership, and the signup door assigns only the
-	// customer role.
+	// Public customer onboarding (D18), anonymous by design: the OTP proves
+	// phone ownership and the door assigns only the customer role.
 	r.GET("/v1/saccos", rateLimit(60, cfg.DisableRateLimit), listPublicSaccos(pool))
 	r.GET("/v1/saccos/:slug", rateLimit(60, cfg.DisableRateLimit), getPublicSacco(pool))
 	r.POST("/v1/auth/signup/verify", rateLimit(10, cfg.DisableRateLimit), signupVerify(pool))
-	// Staff onboarding (D19) is invitation-only. The token identifies the
-	// invitation; the OTP still proves the invitation's phone. Both are
-	// anonymous because the invitee has no session yet.
+	// Staff onboarding (D19) is invitation-only: the token names the
+	// invitation, the OTP still proves its phone.
 	r.POST("/v1/auth/staff/otp", rateLimit(5, cfg.DisableRateLimit), staffInvitationOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
 	r.POST("/v1/auth/staff/accept", rateLimit(10, cfg.DisableRateLimit), staffInvitationAccept(pool))
 	r.POST("/v1/auth/login", rateLimit(10, cfg.DisableRateLimit), loginWithPassword(pool, cfg))
@@ -289,7 +227,6 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	r.GET("/v1/track/:code", rateLimit(60, cfg.DisableRateLimit), getPublicParcel(pool))
 	r.GET("/v1/track/:code/tracking", rateLimit(60, cfg.DisableRateLimit), getPublicTracking(pool))
 
-	// authenticated
 	v1 := r.Group("/v1", authenticate(cfg))
 	{
 		v1.POST("/parcels", postParcel(pool))
@@ -299,15 +236,12 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.GET("/rates", getRates(pool))
 		v1.GET("/my/parcels", myParcels(pool))
 		v1.GET("/my/parcels/:code", myParcel(pool))
-		// Staff-scoped parcel views (ANCHOR §8): the depot counter queue and
-		// the crew's on-board load. The customer list stays phone-scoped, and
-		// a crew member never gets the whole SACCO's parcels.
+		// Staff-scoped views: the depot counter queue and the crew's load.
+		// A crew member never gets the whole SACCO's parcels.
 		v1.GET("/depot/parcels", depotParcels(pool))
 		v1.GET("/vehicle/parcels", vehicleParcels(pool))
-		// The crew roster and the vehicle manifest (D12). The roster states
-		// who drives which truck — that assignment is what scopes a crew
-		// member's custody authority. The manifest is derived from the log:
-		// it is what is already on the truck before the depot loads more.
+		// Crew roster and vehicle manifest (D12): the assignment scopes crew
+		// custody authority, and the manifest is derived from the log.
 		v1.GET("/vehicles/:id/manifest", vehicleManifest(pool))
 		v1.GET("/crew-assignments", listCrewAssignments(pool))
 		v1.POST("/crew-assignments", assignCrew(pool))
@@ -316,61 +250,53 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.POST("/auth/password", setPassword(pool))
 		v1.GET("/my/credentials", myCredentials(pool, cfg))
 
-		// The account area and the technical issue queue. An issue report is
-		// NOT a custody record — it never touches the parcel event log — it is
-		// append-only and tenant-scoped on its own. Any signed-in user may
-		// raise one; only the technical admins and the ops manager read them.
+		// Account area and technical issue queue: an issue report is
+		// append-only and tenant-scoped, but never a custody record.
 		v1.GET("/my/profile", myProfile(pool))
-		// Session scopes (D17): what the caller belongs to, and moving the
-		// session between those workspaces. The platform SACCO list is the
-		// tech admin's tenant picker and is scope-gated inside the handler.
+		// Session scopes (D17): what the caller belongs to. The platform
+		// SACCO list is the tech admin's picker, scope-gated in the handler.
 		v1.GET("/my/memberships", myMemberships(pool))
 		v1.POST("/my/join-sacco", joinSacco(pool))
 		v1.POST("/auth/switch-workspace", switchWorkspace(pool))
 		v1.GET("/admin/saccos", listPlatformSaccos(pool))
 		// Staff onboarding (D19): an ops manager authorises its own SACCO's
-		// roles; a tech admin may name any SACCO. Invitations are listed and
-		// revoked in the tenant; retirement ends the belonging, never the
-		// person (D2, D17).
+		// roles, a tech admin any SACCO. Retirement ends the belonging (D2).
 		v1.GET("/admin/staff/invitations", listInvitations(pool))
 		v1.POST("/admin/staff/invitations", createInvitation(pool))
 		v1.POST("/admin/staff/invitations/:id/revoke", revokeInvitation(pool))
 		v1.POST("/admin/staff/retire/:userId", retireStaff(pool))
-		// The SACCO's public profile and the counter QR/link. The profile is
-		// tenant-scoped by RLS; the slug is stable because it is published.
+		// The SACCO's public profile and counter QR link; the slug is stable
+		// because it is published.
 		v1.GET("/admin/sacco/profile", getSaccoProfile(pool))
 		v1.PUT("/admin/sacco/profile", putSaccoProfile(pool))
 		v1.GET("/admin/sacco/onboarding-link", getOnboardingLink(pool))
 		v1.POST("/issue-reports", postIssueReport(pool))
 		v1.GET("/admin/issue-reports", listIssueReports(pool))
 
-		// Sprint 3 — complaint ticketing (ANCHOR §13 vi) + loss reporting (§13 v).
-		// Customers raise and watch their own tickets; ops managers run the
-		// queue and assign; the assignee responds/closes. The loss report is
-		// an ownership/ops-gated evidence compile of the custody log.
+		// Complaint ticketing (ANCHOR §13 vi) and loss reporting (§13 v):
+		// customers raise tickets, ops run the queue, the assignee responds.
 		v1.POST("/complaints", postComplaint(pool))
 		v1.GET("/my/complaints", myComplaints(pool))
 		v1.GET("/my/complaints/:id", myComplaint(pool))
 		v1.GET("/complaints", listComplaints(pool))
-		// Static sibling of /complaints/:id — Gin prefers it over the
-		// parameterised route, so "assignees" never resolves as a ticket id.
+		// Static sibling of /complaints/:id, which Gin prefers over the
+		// parameterised route.
 		v1.GET("/complaints/assignees", complaintAssignees(pool))
 		v1.GET("/complaints/:id", getComplaint(pool))
 		v1.PATCH("/complaints/:id", patchComplaint(pool))
 		v1.GET("/parcels/:code/loss-report", lossReport(pool))
 
-		// Sprint 3 — CRM / loyalty (ANCHOR §13 vii). Points accrue on release
-		// inside the custody transaction (see loyalty.Accrue); these routes
-		// read the ledger and let ops configure tiers + view analytics.
+		// CRM/loyalty (ANCHOR §13 vii): points accrue on release inside the
+		// custody transaction; these routes read the ledger and configure tiers.
 		v1.GET("/my/loyalty", myLoyalty(pool))
 		v1.GET("/crm/customers/:phone", crmCustomer(pool))
 		v1.GET("/crm/tiers", crmTiers(pool))
 		v1.PUT("/crm/tiers", putCrmTiers(pool))
 		v1.GET("/analytics", analytics(pool))
 
-		// SACCO reference-data sourcing (ANCHOR §13 ii, D1–D2). Imports run
-		// every source through one validation/dedupe/dry-run pipeline; the
-		// read endpoints feed client pickers and registry admin screens.
+		// Reference-data sourcing through one validation/dedupe/dry-run
+		// pipeline. D21: TracPrac introduces a new SACCO — platform scope only.
+		v1.POST("/admin/saccos", onboardSacco(pool))
 		v1.POST("/admin/import/:domain", postImport(pool, cfg))
 		v1.GET("/admin/import/reports", getImportReports(pool))
 		v1.GET("/config/state", getConfigState(pool))
@@ -380,10 +306,9 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.GET("/config/conflicts", getConflicts(pool))
 		v1.GET("/config/:domain", getConfigDomain(pool))
 		v1.PUT("/config/:domain", putConfigDomain(pool))
-		// "D" of manual config CRUD: retire (never delete) config rows so
-		// custody history keeps pointing at stable ids (D2/D8).
+		// "D" of manual config CRUD: retire rows so custody history keeps
+		// stable ids, never delete them (D2/D8).
 		v1.POST("/config/:domain/retire", retireConfigDomain(pool))
-		// Friendly read aliases for client pickers (all authenticated roles).
 		v1.GET("/routes", getRoutes(pool))
 		v1.GET("/vehicles", getRegistryDomain(pool, configsource.Vehicles))
 		v1.GET("/depots", getRegistryDomain(pool, configsource.Depots))
@@ -392,23 +317,12 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	return r
 }
 
-// postEvents handles POST /v1/events: a client sync flush of one or more
-// queued custody events. Design points:
-//
-//   - A bad event never fails the batch. Each event is ingested
-//     independently and gets its own Result, so a client's offline queue
-//     can be flushed wholesale and per-event outcomes decided after.
-//   - Real ingest failures are logged server-side but reported to the
-//     client only as "internal error", so internals never leak over HTTP.
-//   - Every Result echoes the client-generated EventUUID, letting the
-//     client match outcomes back to its queue entries by that key.
+// postEvents ingests a client's queued custody events, one Result per event,
+// each echoing the client-generated EventUUID so retries never duplicate.
 func postEvents(pool *db.Pool) gin.HandlerFunc {
-	// The batch shape means the client can replay its whole SQLite outbox
-	// in one round trip after reconnecting.
 	type request struct {
 		Events []custody.Event `json:"events"`
-		// A network-scoped customer's token names no SACCO; the outbox
-		// flush says which SACCO this batch belongs to. Staff omit it.
+		// A network customer's token names no SACCO; the batch says which.
 		SACCOID int64 `json:"sacco_id"`
 	}
 	return func(c *gin.Context) {
@@ -437,9 +351,8 @@ func postEvents(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// postPositions ingests GPS pings from a crew device. Retries are safe:
-// (vehicle_id, recorded_at) is unique and duplicates are ignored — the
-// same trick as custody idempotency (rule 3), keyed on device time.
+// postPositions ingests GPS pings; (vehicle_id, recorded_at) is unique, so
+// retries are safe on device time.
 func postPositions(pool *db.Pool) gin.HandlerFunc {
 	type ping struct {
 		VehicleID  int64   `json:"vehicle_id" binding:"required"`
@@ -486,13 +399,8 @@ func postPositions(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getParcel handles GET /v1/parcels/:code: derived status plus the full
-// custody timeline, which is exactly what the append-only log guarantees —
-// the timeline is the source of truth and the status a view over it.
-//
-// The whole read runs inside db.WithTx so RLS scopes it to the caller's
-// SACCO: a parcel from another SACCO is indistinguishable from one that
-// does not exist, and both yield 404.
+// getParcel serves derived status plus the custody timeline. The read is
+// RLS-scoped, so another SACCO's parcel is 404 just like a missing one.
 func getParcel(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -532,8 +440,6 @@ func getParcel(pool *db.Pool) gin.HandlerFunc {
 			}
 			return rows.Err()
 		})
-		// ErrNoRows means "not found" — either genuinely absent or hidden
-		// by RLS — and both answers are the same 404 by design.
 		if errors.Is(err, pgx.ErrNoRows) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 			return
@@ -543,9 +449,7 @@ func getParcel(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
-		// id rides along because the client outbox addresses custody events by
-		// numeric parcel_id — staff need it after a QR scan of the code. The
-		// PUBLIC projection (public_track) stays stripped of it.
+		// id rides along: the client outbox addresses events by numeric parcel_id.
 		c.JSON(http.StatusOK, gin.H{
 			"id": parcelID, "code": code, "status": status,
 			"last_event": lastEvent, "timeline": timeline,
@@ -553,20 +457,12 @@ func getParcel(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// requestOtp issues a code for a phone. One live code per phone: a new
-// request replaces the old one (and resets the attempt counter).
-//
-// The issue policy (D18) is enforced in the same INSERT: at most one code
-// per 60 seconds and five per rolling hour, per phone. Doing it in SQL keeps
-// the counters where they are auditable and survives a process restart;
-// an app-level counter would reset with the binary. When the policy refuses,
-// the statement returns no row — deliberately indistinguishable from any
-// other refusal, so the endpoint never confirms whether a phone exists.
+// requestOtp issues one live code per phone. The issue policy (60s, five per
+// rolling hour) lives in SQL, and a refusal looks the same as any other.
 func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
-		// "signup" issues a code for creating an account; "signin" (the
-		// default) covers ordinary sign-in and step-up verification.
+		// "signup" creates an account; "signin" (default) signs in or steps up.
 		Purpose string `json:"purpose"`
 	}
 	return func(c *gin.Context) {
@@ -594,14 +490,8 @@ func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
-		// The code is never returned in the response. It is LOGGED when
-		// devAuth is on (test checkpoints read it) or when ExposeOTP is on
-		// (manual device/Expo-Go testing against a production-auth server —
-		// there is no SMS gateway yet, open item: Africa's Talking / Twilio).
-		// In a real production deploy neither flag is set and the plaintext
-		// never touches the log.
-		// Deliver the OTP over SMS when Twilio is configured. Failure is logged
-		// without leaking the code so the endpoint stays non-enumerable.
+		// The code is never returned. It is logged only when devAuth or
+		// ExposeOTP is on — never in a production deploy.
 		if sender != nil {
 			body := fmt.Sprintf("TracPrac: your verification code is %s (expires in 5 minutes)", plain)
 			if err := sender.Send(c.Request.Context(), "sms", req.Phone, body); err != nil {
@@ -617,17 +507,14 @@ func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gi
 	}
 }
 
-// verifyOtp consumes a code and mints a session. The whole exchange —
-// check, count the attempt, delete the code, rotate in a refresh token —
-// is one transaction: a half-finished login must not exist.
+// verifyOtp consumes a code and mints a session in one transaction: a
+// half-finished login must not exist.
 func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
 		Code  string `json:"code"  binding:"required,len=6,numeric"`
-		// Purpose "stepup" is a re-verification for a sensitive action, not
-		// a sign-in: it issues a short-lived access token carrying `suv`
-		// and deliberately NO refresh token, so a step-up can't mint a
-		// parallel long-lived session.
+		// "stepup" re-verifies for a sensitive action: a short-lived token
+		// carrying `suv` and deliberately no refresh token.
 		Purpose string `json:"purpose"`
 	}
 	return func(c *gin.Context) {
@@ -637,10 +524,8 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			return
 		}
 
-		// A FAILED attempt must commit its counter, so the mismatch path
-		// returns nil (commit) and sets `outcome` — returning an error
-		// would roll the whole transaction back, wiping the counter and
-		// making the 5-attempt cap illusory.
+		// A failed attempt must COMMIT its counter, so the mismatch path returns
+		// nil and sets `outcome`; an error would roll the counter back.
 		const (
 			outOK = iota
 			outInvalidCode
@@ -660,24 +545,24 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 				Scan(&codeHash, &attempts, &expiresAt, &storedPurpose)
 			if errors.Is(err, pgx.ErrNoRows) {
 				outcome = outInvalidCode
-				return nil // commit: nothing to count
+				return nil
 			}
 			if err != nil {
 				return err
 			}
-			// A signup code is not a sign-in code (D18): spending it here
-			// would let the signup form's proof open an existing account.
+			// A signup code is not a sign-in code (D18): spending it here would
+			// open an existing account with the signup form's proof.
 			if attempts >= 5 || time.Now().After(expiresAt) ||
 				storedPurpose != "signin" || auth.Hash(req.Code) != codeHash {
 				_, _ = tx.Exec(c.Request.Context(),
 					`UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1`,
 					req.Phone)
 				outcome = outInvalidCode
-				return nil // commit: the counter must survive the failure
+				return nil // the counter must survive the failure
 			}
 
-			// Consume the code, guarded by its hash so two concurrent
-			// verifies cannot both win.
+			// Consume the code, guarded by its hash so two concurrent verifies
+			// cannot both win.
 			tag, err := tx.Exec(c.Request.Context(),
 				`DELETE FROM otp_codes WHERE phone = $1 AND code_hash = $2 AND purpose = 'signin'`,
 				req.Phone, codeHash)
@@ -702,19 +587,15 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			// The door answers "which workspace is this person's DEFAULT".
-			// A platform session still names one SACCO so the tenant-scoped
-			// endpoints work; a customer session names none.
-			saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
+			// The door answers the person's DEFAULT workspace (D22): a platform
+			// session still names one SACCO, a customer session names none.
+			scope, saccoID, role, err = effectiveWorkspace(c.Request.Context(), pool, userID, saccoID, scope, role)
 			if err != nil {
 				return err
 			}
 
-			// Pre-tenant write, through the SECURITY DEFINER door —
-			// refresh_tokens keeps its owner-only policy (see migration
-			// 000002). Only the hash is stored, like otp_codes.
-			// Stamp the re-verification clock either way — a step-up IS
-			// an OTP verification for cadence purposes.
+			// Pre-tenant write through a SECURITY DEFINER door: refresh_tokens
+			// keeps its owner-only policy.
 			if _, err := tx.Exec(c.Request.Context(),
 				`SELECT auth_touch_otp_verified($1)`, userID); err != nil {
 				return err
@@ -754,9 +635,8 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// refreshSession rotates a session: a refresh token is SINGLE-USE. A stolen
-// refresh token is therefore only usable once, and the theft surfaces as
-// the legitimate client's next refresh failing.
+// refreshSession rotates a session; refresh tokens are single-use, so a
+// stolen one is usable once and the theft surfaces on the next refresh.
 func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	type request struct {
 		RefreshToken string `json:"refresh_token" binding:"required"`
@@ -794,18 +674,15 @@ func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
+			// The chosen workspace (D22) survives refresh, so an admin does not
+			// drop back to the first SACCO every fifteen minutes.
+			scope, saccoID, role, err = effectiveWorkspace(c.Request.Context(), pool, userID, saccoID, scope, role)
 			if err != nil {
 				return err
 			}
 
-			// D10: password-authenticated sessions may not ride refresh
-			// tokens forever. If the caller has not completed an OTP
-			// verification inside the configured window, refuse with
-			// reverification_required. errReverificationRequired is an
-			// error, so InTx rolls the consume back — the refresh token is
-			// NOT burned, it just cannot mint new sessions until the caller
-			// re-verifies with OTP (which also mints a fresh pair anyway).
+			// D10: password sessions must re-verify by OTP inside the window. On
+			// refusal InTx rolls back, so the refresh token is not burned.
 			var lastOtp *time.Time
 			err = tx.QueryRow(c.Request.Context(), `
                                 SELECT last_otp_verified_at
@@ -851,11 +728,8 @@ func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	}
 }
 
-// loginWithPassword is the everyday sign-in (D10). It is deliberately
-// non-enumerable: unknown phone, wrong password and every other failure
-// answer with the same 401. The only exceptions are the states the client
-// must be told about to recover: password_not_set (sign in with a code
-// first), account_locked (back off), reverification_required (OTP due).
+// loginWithPassword is the everyday sign-in (D10), deliberately
+// non-enumerable except for the states the client must recover from.
 func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	type request struct {
 		Phone    string `json:"phone" binding:"required"`
@@ -899,7 +773,7 @@ func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
-		saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
+		scope, saccoID, role, err = effectiveWorkspace(c.Request.Context(), pool, userID, saccoID, scope, role)
 		if err != nil {
 			slog.Error("login workspace", "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -964,16 +838,8 @@ func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	}
 }
 
-// setPassword creates or replaces the caller's password. Two paths:
-//   - No password set yet (first-time provisioning): requires a fresh
-//     `suv` in the JWT — i.e. the caller just completed an OTP verify.
-//   - Password exists: requires the current password.
-//
-// Changing the password on a fresh OTP (no current password) is NOT
-// allowed — a stolen step-up token must not be able to hijack the
-// account silently. OTP-only reset flows through the same first-time
-// path only when no password exists yet; once set, current password is
-// required.
+// setPassword needs a fresh `suv` for a first-time set and the current
+// password afterwards, so a stolen step-up token cannot hijack the account.
 func setPassword(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		CurrentPassword string `json:"current_password"`
@@ -998,7 +864,7 @@ func setPassword(pool *db.Pool) gin.HandlerFunc {
                                 FROM auth_credentials_by_user($1)`, id.UserID).Scan(&h)
 			if errors.Is(qerr, pgx.ErrNoRows) {
 				currentHash = nil
-				return nil // no credentials row yet -> first-time set
+				return nil
 			}
 			if qerr != nil {
 				return qerr
@@ -1012,7 +878,6 @@ func setPassword(pool *db.Pool) gin.HandlerFunc {
 			return
 		}
 		if currentHash == nil {
-			// First-time set: fresh OTP proof in the JWT required.
 			if id.OTPVerifiedAt.IsZero() || time.Since(id.OTPVerifiedAt) > 10*time.Minute {
 				c.JSON(http.StatusForbidden, gin.H{
 					"error": "verification required",
@@ -1022,7 +887,13 @@ func setPassword(pool *db.Pool) gin.HandlerFunc {
 			}
 		} else {
 			if req.CurrentPassword == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "current_password is required"})
+				// The code lets the client switch the screen into CHANGE mode
+				// (ask for the current password) instead of dead-ending on a
+				// message it cannot act on.
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": "current_password is required",
+					"code":  "current_password_required",
+				})
 				return
 			}
 			if !auth.VerifyPassword(*currentHash, req.CurrentPassword) {
@@ -1049,9 +920,7 @@ func setPassword(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// myCredentials tells the client what it needs to route the user into the
-// right auth posture: has a password been created, and is the 30-day
-// re-verification window lapsed for password-authenticated use?
+// myCredentials reports whether a password is set and re-verification is due.
 func myCredentials(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1059,10 +928,7 @@ func myCredentials(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 		var lastOtp *time.Time
 		found := true
 		var phone string
-		// callerPhone reads users, which is tenant-scoped under RLS — it must
-		// run inside WithTx with the caller's SACCO, or the policy raises
-		// "tenant context missing" (P0001). The SECURITY DEFINER door works
-		// anywhere, but keeping both reads in one tenant transaction is simpler.
+		// users is tenant-scoped under RLS, so this read runs inside WithTx.
 		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
 			var perr error
 			phone, perr = callerPhone(c.Request.Context(), tx, id.UserID)
@@ -1094,11 +960,8 @@ func myCredentials(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	}
 }
 
-// postParcel registers a parcel: the row AND the chain's first event are
-// written in one transaction through the same ingestion pipeline as every
-// later event. If the registered event is rejected (e.g. the caller's role
-// may not register), the parcel row is rolled back with it — a parcel can
-// never exist without its custody record.
+// postParcel writes the parcel row and its first custody event in one
+// transaction; a parcel never exists without its custody record.
 func postParcel(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		RouteID        int64  `json:"route_id" binding:"required"`
@@ -1106,9 +969,8 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 		SenderPhone    string `json:"sender_phone" binding:"required"`
 		RecipientName  string `json:"recipient_name" binding:"required"`
 		RecipientPhone string `json:"recipient_phone" binding:"required"`
-		// A customer is network-scoped (D17) and their token names no
-		// SACCO, so the write says which one it acts in. Staff may omit it:
-		// their session already names exactly one tenant.
+		// A network customer's token names no SACCO; the write names one. Staff
+		// may omit it — their session already names exactly one tenant.
 		SACCOID int64 `json:"sacco_id"`
 	}
 	return func(c *gin.Context) {
@@ -1118,10 +980,7 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		// User-approved role rule (20 Nov): vehicle_crew drives a route; they
-		// record custody STATUS (in_transit etc. via /v1/events) for parcels
-		// already created, but only a depot handler/manager can register a
-		// NEW parcel.
+		// vehicle_crew records custody status but may not register a new parcel.
 		if id.Role == "vehicle_crew" {
 			c.JSON(http.StatusForbidden, gin.H{"error": "vehicle_crew may not create parcels"})
 			return
@@ -1132,7 +991,7 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 			return
 		}
 
-		code := newParcelCode() // TP-XXXXXXXX, §6.8 seed walkthrough
+		code := newParcelCode()
 		var parcelID int64
 		var rejectReason string
 		err = db.WithTx(c.Request.Context(), pool, saccoID, func(tx db.Tx) error {
@@ -1148,11 +1007,8 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			// The chain's first link, through the SAME state machine and
-			// append-only pipeline as every later event. A domain
-			// rejection (res.Error) must roll the parcel back too —
-			// returning nil here would commit a parcel with no custody
-			// record, which is exactly what rule 1 forbids.
+			// The chain's first link, through the same pipeline. A domain
+			// rejection rolls the parcel back: no parcel without a custody record.
 			res, err := custody.IngestTx(c.Request.Context(), tx,
 				saccoID, id.UserID, id.Role,
 				custody.Event{
@@ -1202,7 +1058,6 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// trackRow is one row of parcel_milestones / public_position.
 type trackRow struct {
 	origin, destination, ownHandoff, vehHandoff sql.NullString
 	stages                                      []byte
@@ -1211,7 +1066,7 @@ type trackRow struct {
 	gpsAt                                       sql.NullTime
 }
 
-// trackingFromRow merges the two paradigms — the only place they meet.
+// trackingFromRow merges the milestone and position projections.
 func trackingFromRow(code string, r trackRow) gin.H {
 	var stages []string
 	if len(r.stages) > 0 {
@@ -1228,9 +1083,8 @@ func trackingFromRow(code string, r trackRow) gin.H {
 	return gin.H{"code": code, "tracking": st}
 }
 
-// getPublicParcel answers the question a recipient asks: where is it. No
-// identity — C5 says the code resolves on its own. Everything sensitive is
-// stripped inside public_track, not here.
+// getPublicParcel answers where is it: no identity, and public_track strips
+// the sensitive fields.
 func getPublicParcel(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var (
@@ -1259,10 +1113,8 @@ func getPublicParcel(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// staffRole reports whether the caller is SACCO staff. Staff register
-// parcels for customers whose phones are not theirs, so the phone-scoped
-// "my" views must widen to the whole SACCO for staff (they see everything
-// the tenant owns, tenant-scoped by RLS).
+// staffRole reports whether the caller is SACCO staff, whose views widen to
+// the whole tenant (RLS-scoped).
 func staffRole(role string) bool {
 	switch role {
 	case "depot_handler", "vehicle_crew", "parcel_ops_manager", "tech_admin":
@@ -1271,20 +1123,14 @@ func staffRole(role string) bool {
 	return false
 }
 
-// wideStaffRole is the staff that may see the whole SACCO's parcel list.
-// A vehicle crew member is deliberately NOT widened: their scope is the
-// vehicle they drive (GET /v1/vehicle/parcels), and the customer list must
-// not become a back door around it (ANCHOR §8).
+// wideStaffRole is staff who may see the whole SACCO. A vehicle crew member
+// is excluded: their scope is the vehicle they drive (ANCHOR §8).
 func wideStaffRole(role string) bool {
 	return staffRole(role) && role != "vehicle_crew"
 }
 
-// myParcels lists the parcels addressed to or from the caller — the
-// user-based view that code lookup (§2.6, §6.4) cannot answer.
-//
-// A customer is not locked to one SACCO (D17), so the list is gathered from
-// every SACCO they belong to; each read still runs in that SACCO's tenant
-// transaction, so RLS still bounds it. Staff read their one tenant.
+// myParcels lists parcels sent to or from the caller. A customer's list spans
+// every SACCO they belong to; each read still runs in that tenant.
 func myParcels(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1308,23 +1154,13 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 				`SELECT phone FROM users WHERE id = $1`, id.UserID).Scan(&phone); err != nil {
 				return err
 			}
-			// Staff (depot handlers, ops) register parcels for customers
-			// whose phones are not theirs, so a phone-scoped list hides the
-			// parcels they just created (bug: "cannot see any parcel I register
-			// after refresh"). They see the whole SACCO list instead.
-			//
-			// A vehicle crew member is NOT widened: they drive a vehicle and
-			// work with what is on board (GET /v1/vehicle/parcels), never the
-			// whole SACCO's parcels.
+			// Staff see the whole SACCO list (their phones are not the parcel
+			// phones); a crew member sees only the vehicle load.
 			if wideStaffRole(id.Role) {
 				phone = ""
 			}
-			// A customer is often BOTH sides of different parcels: they send
-			// one to someone and receive another from someone else. The list
-			// therefore matches on EITHER phone, and other_name names the
-			// counterpart so the two groups are distinguishable ("sent to
-			// them" vs "sent to me"). The phone is not echoed back — the
-			// counterpart's number is not the caller's business.
+			// A customer is often both sides of different parcels, so the list
+			// matches either phone; other_name names the counterpart.
 			rows, err := tx.Query(c.Request.Context(), `
                                 SELECT p.id,
                                        p.code,
@@ -1366,7 +1202,6 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
-		// Several SACCOs contributed rows: newest first across all of them.
 		sort.SliceStable(out, func(i, j int) bool {
 			if out[i].CreatedAt.Equal(out[j].CreatedAt) {
 				return out[i].ID > out[j].ID
@@ -1377,14 +1212,8 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// myParcel shows one of the caller's parcels on the PUBLIC projection —
-// a sender or recipient sees what the public sees, never actor_id. The
-// ownership check sits here, not in public_track: the public door is
-// world-readable by code on purpose (C5); this route adds the "is it
-// yours" gate. Not-mine answers 404, never 403 — existence must not leak.
-//
-// A customer's parcels span every SACCO they belong to, so the lookup walks
-// those tenants; each step is still an RLS-scoped tenant read.
+// myParcel shows a parcel on the public projection. The ownership gate lives
+// here, and not-mine is 404 so existence never leaks.
 func myParcel(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1400,15 +1229,9 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 			if found {
 				return nil // already answered by an earlier SACCO
 			}
-			// Staff may open any parcel in the SACCO: they register parcels
-			// for customers, so a phone-scoped "mine" check would hide their
-			// own work (same widening as myParcels above). A crew member is
-			// excluded for the same reason as in myParcels. The widening is
-			// still TENANT-scoped: this EXISTS runs inside WithTx (RLS on
-			// parcels), so another SACCO's code yields false → 404. That gate
-			// matters because public_track() below is SECURITY DEFINER — it
-			// deliberately bypasses RLS for the world-readable public door, so
-			// the tenant check must happen here, before we call it.
+			// Staff may open any parcel in the tenant — the widening stays
+			// RLS-scoped, and it must run here because public_track() below is
+			// SECURITY DEFINER and deliberately bypasses RLS.
 			mine := wideStaffRole(id.Role)
 			if mine {
 				if err := tx.QueryRow(c.Request.Context(),
@@ -1459,10 +1282,8 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// readTracking reads the staff-side tracking row inside an existing tenant
-// transaction. The caller decides which tenant(s) to walk; keeping the query
-// here means a network customer's map uses exactly the same tenant-scoped
-// projection as a depot handler's, never a cross-tenant shortcut.
+// readTracking reads the staff-side tracking row inside a tenant transaction,
+// so a network customer's map uses the same tenant-scoped projection.
 func readTracking(ctx context.Context, tx db.Tx, code string) (gin.H, error) {
 	var r trackRow
 	err := tx.QueryRow(ctx, `
@@ -1481,8 +1302,6 @@ func readTracking(ctx context.Context, tx db.Tx, code string) (gin.H, error) {
 	return trackingFromRow(code, r), nil
 }
 
-// buildTracking reads one tenant's tracking row directly. Kept for callers
-// that already know the SACCO; the HTTP handler uses the caller-scope walk.
 func buildTracking(ctx context.Context, pool *db.Pool, saccoID int64, code string) (gin.H, error) {
 	var out gin.H
 	err := db.WithTx(ctx, pool, saccoID, func(tx db.Tx) error {
@@ -1496,11 +1315,8 @@ func buildTracking(ctx context.Context, pool *db.Pool, saccoID int64, code strin
 	return out, nil
 }
 
-// getTracking: the signed-in view. A tenant session reads its own SACCO; a
-// network customer has no SACCO claim (D17), so the same read runs once per
-// SACCO they belong to until the parcel is found. This is what makes the map
-// work for a customer who sent through one SACCO and receives through
-// another — a direct id.SACCOID read is 0 for every customer token.
+// getTracking is the signed-in map. A customer token names no SACCO, so the
+// read runs once per SACCO they belong to until the parcel is found.
 func getTracking(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1532,8 +1348,8 @@ func getTracking(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getPublicTracking: the recipient's live map. No identity (C5) — the
-// public_position door (migration 000005) is what makes the read legal.
+// getPublicTracking is the recipient's live map; the public_position door
+// makes the read legal.
 func getPublicTracking(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var r trackRow
@@ -1557,30 +1373,22 @@ func getPublicTracking(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// windowHits is the per-IP, per-route sliding-minute counter behind
-// rateLimit. In-memory is deliberate for the single-binary pilot: every
-// requestOtp costs an SMS, and a fixed window per IP is enough to stop
-// abuse. A multi-instance deployment would move this to Redis — open item.
+// windowHits is the in-memory sliding-minute counter behind rateLimit; a
+// multi-instance deployment would move it to Redis.
 var windowHits = struct {
 	sync.Mutex
 	m map[string][]time.Time
 }{m: make(map[string][]time.Time)}
 
 func rateLimit(perMinute int, disabled bool) gin.HandlerFunc {
-	// Test/CI escape hatch: automated suites and load generators legitimately
-	// exceed these budgets from one IP. Production leaves it false. Keeping
-	// the switch at construction time (not a mutable global) means the
-	// dedicated rate-limit scenario can build a limiter-enabled router while
-	// the rest of the suite uses a limiter-disabled one in the same process.
+	// Test/CI escape hatch, fixed at construction time so one process can build
+	// both a limited and an unlimited router.
 	if disabled {
 		return func(c *gin.Context) { c.Next() }
 	}
 	return func(c *gin.Context) {
-		// The budget is per ROUTE as well as per IP. The guide's first
-		// draft keyed on IP alone, so every rate-limited route shared one
-		// window: a handful of /otp/verify or /track calls would exhaust
-		// the 5/min OTP budget and lock a legitimate user out of login.
-		// c.FullPath() is the stable route pattern, distinct per endpoint.
+		// Keyed per route as well as per IP, so a burst on one endpoint cannot
+		// exhaust another's budget.
 		key := c.ClientIP() + "|" + c.FullPath()
 		now := time.Now()
 		windowHits.Lock()
@@ -1603,10 +1411,7 @@ func rateLimit(perMinute int, disabled bool) gin.HandlerFunc {
 	}
 }
 
-// getRates is the price grid the ops manager quotes from. price_rates is
-// a tenant table, so the read runs inside WithTx like every other one;
-// retired rows are config history, never quoted (they are retired, not
-// deleted — the SACCO-agnostic reference-data rule).
+// getRates is the price grid; retired rows are history and never quoted.
 func getRates(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1644,11 +1449,8 @@ func getRates(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// authenticate resolves who is calling. With DevAuth on, identity comes
-// from headers so the API can be exercised with curl; in production it is
-// a JWT verified against the OTP-issued session — never headers. The
-// header path must never activate in production, so it exists solely
-// behind the explicit dev flag.
+// authenticate resolves the caller: JWT in production, headers only behind
+// DevAuth.
 func authenticate(cfg config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if cfg.DevAuth {
@@ -1659,10 +1461,7 @@ func authenticate(cfg config.Config) gin.HandlerFunc {
 					gin.H{"error": "X-User-Id and X-Sacco-Id required in dev mode"})
 				return
 			}
-			// DevAuth stands in for a fresh OTP sign-in so the step-up
-			// gate stays usable in local dev; real JWT sessions carry suv.
-			// The scope follows the role, exactly as a real sign-in would
-			// derive it from the person's memberships.
+			// DevAuth stands in for a fresh OTP so step-up stays usable in dev.
 			role := c.GetHeader("X-Role")
 			c.Set(identityKey, identity{
 				UserID: uid, SACCOID: sid, Role: role,
@@ -1691,19 +1490,13 @@ func authenticate(cfg config.Config) gin.HandlerFunc {
 	}
 }
 
-// identityOf retrieves the identity the authenticate middleware stored.
-// The type assertions are unchecked because the middleware always runs
-// first on these routes — a zero identity would mean a routing mistake,
-// which RLS would then expose as empty results rather than a crash.
 func identityOf(c *gin.Context) identity {
 	id, _ := c.Get(identityKey)
 	v, _ := id.(identity)
 	return v
 }
 
-// requestLog emits one structured log line per request after it completes,
-// giving an audit trail of who hit which endpoint and how long it took —
-// useful when diagnosing sync flushes from offline clients.
+// requestLog emits one structured line per request after it completes.
 func requestLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
@@ -1714,12 +1507,8 @@ func requestLog() gin.HandlerFunc {
 	}
 }
 
-// myNotifications is the in-app inbox (route #26): alerts addressed to the
-// caller's phone, newest first, cursor-paginated. Ownership is by phone — the
-// same key as myParcels — so customers see their parcels' alerts and staff see
-// alerts sent to their own number. The message reflects the parcel's CURRENT
-// status (the table stores no body snapshot) and uses the dispatcher's exact
-// wording so inbox and SMS stay consistent. No unread state in v1.
+// myNotifications is the in-app inbox, newest first and cursor-paginated,
+// keyed by phone like myParcels.
 func myNotifications(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1788,8 +1577,7 @@ func myNotifications(pool *db.Pool) gin.HandlerFunc {
 			respondErr(c, err, "my notifications failed")
 			return
 		}
-		// Newest first across every SACCO the caller belongs to, and the
-		// page limit still applies to the merged list.
+		// Newest first across every SACCO; the page limit applies to the merged list.
 		sort.SliceStable(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 		if len(out) > limit {
 			out = out[:limit]
@@ -1798,24 +1586,14 @@ func myNotifications(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Sprint 3 — complaint ticketing, loss reporting, CRM/loyalty, analytics.
-// Same conventions as the Part 6 handlers: identity from authenticate, every
-// read/write inside db.WithTx (RLS scopes the tenant), ownership answered as
-// 404-not-403, domain rejections via apiError, SQL failures masked to 500.
-// ---------------------------------------------------------------------------
-
-// callerPhone resolves the acting user's phone — the key that ties a user to
-// the parcels they sent or received (parcels carry phones, not user ids).
+// callerPhone resolves the acting user's phone, the key that ties a user to
+// the parcels they sent or received.
 func callerPhone(ctx context.Context, tx db.Tx, userID int64) (string, error) {
 	var phone string
 	err := tx.QueryRow(ctx, `SELECT phone FROM users WHERE id = $1`, userID).Scan(&phone)
 	return phone, err
 }
 
-// respondErr maps a handler error to a response: apiError carries its own
-// status, errParcelNotMine is the ownership 404, anything else is a masked
-// 500 (the detail goes to the log, never to the client).
 func respondErr(c *gin.Context, err error, logMsg string) {
 	var ae *apiError
 	switch {
@@ -1829,12 +1607,8 @@ func respondErr(c *gin.Context, err error, logMsg string) {
 	}
 }
 
-// complaintRow is the shared projection for ticket reads. Customer views
-// leave the staff-only fields (raised_by_name, raised_by_phone, assigned_to id)
-// empty. The raiser's phone is what lets staff ACTUALLY reach the customer
-// behind a ticket — the CRM endpoint searches by phone, so without it a
-// delegated complaint is unworkable for the depot handler who must resolve it
-// locally (ANCHOR §13 vi).
+// complaintRow is the shared ticket projection; staff-only fields stay empty
+// on customer views.
 type complaintRow struct {
 	ID            int64      `json:"id"`
 	Ticket        string     `json:"ticket"`
@@ -1853,13 +1627,8 @@ type complaintRow struct {
 	ClosedAt      *time.Time `json:"closed_at"`
 }
 
-// postComplaint lets a customer raise a ticket against a parcel they own
-// (sender or recipient). Ownership is the gate — role is not — because a
-// customer is defined by their relationship to the parcel, not their job.
-//
-// The ticket belongs to the SACCO of the PARCEL, so the write runs in that
-// SACCO's tenant transaction — for a customer, that is whichever of their
-// SACCOs actually holds the parcel (D17: a customer is not locked to one).
+// postComplaint lets a parcel's sender or recipient raise a ticket. Ownership
+// is the gate, and the ticket lands in the SACCO that holds the parcel.
 func postComplaint(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		ParcelCode  string `json:"parcel_code" binding:"required"`
@@ -1929,9 +1698,7 @@ func postComplaint(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// myComplaints lists the caller's own tickets, newest first. A customer's
-// tickets span every SACCO they belong to, so the list is gathered from
-// each of their tenants.
+// myComplaints lists the caller's own tickets across every SACCO they belong to.
 func myComplaints(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1977,8 +1744,7 @@ func myComplaints(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// myComplaint shows one of the caller's tickets (read-only progress). A
-// ticket raised by someone else is 404, never 403.
+// myComplaint shows one of the caller's tickets; someone else's is 404.
 func myComplaint(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2027,11 +1793,8 @@ func myComplaint(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// listComplaints is the ops queue. Ops managers see every ticket in the
-// tenant; depot handlers see only the tickets assigned to them. ?status=
-// filters by workflow state. Staff rows carry the raiser's name and phone:
-// the depot handler resolves the ticket locally and must be able to reach the
-// customer who raised it.
+// listComplaints is the ops queue: ops managers see the tenant, depot
+// handlers only the tickets assigned to them, with the raiser's contacts.
 func listComplaints(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2084,14 +1847,8 @@ func listComplaints(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getComplaint is the staff-side read of one ticket. An ops manager may open
-// any ticket in the tenant; a depot handler only a ticket assigned to them —
-// the same visibility rule the queue applies, so the detail screen can never
-// show a ticket the queue would not list. A ticket the caller may not see is
-// 404, not 403: the customer endpoint answers 404 for a ticket that is not
-// theirs, and a visible-but-forbidden answer would leak that it exists.
-// Staff rows carry the raiser's name and phone so the ticket can be worked
-// locally — the depot handler needs to call the customer behind it.
+// getComplaint is the staff read of one ticket, with the same visibility
+// rule as the queue: not visible is 404, never 403.
 func getComplaint(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2140,10 +1897,8 @@ func getComplaint(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// complaintAssignees lists the depot handlers a ticket can be delegated to.
-// ANCHOR §13 vi: the parcel ops manager assigns complaints to depot
-// managers/handlers, who then resolve them locally — so the picker offers
-// handlers, not the whole customer base. Ops only: assigning is an ops act.
+// complaintAssignees lists the depot handlers a ticket can be delegated to
+// (ANCHOR §13 vi); ops only.
 func complaintAssignees(pool *db.Pool) gin.HandlerFunc {
 	type assignee struct {
 		ID   int64  `json:"id"`
@@ -2189,9 +1944,8 @@ func complaintAssignees(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// patchComplaint advances a ticket: assign (ops only), respond / close (ops
-// or the assigned depot handler). The transition rule lives in package
-// complaint; closing requires a recorded resolution.
+// patchComplaint assigns, responds or closes a ticket; closing requires a
+// recorded resolution.
 func patchComplaint(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		Action     string `json:"action" binding:"required,oneof=assign respond close"`
@@ -2234,8 +1988,6 @@ func patchComplaint(pool *db.Pool) gin.HandlerFunc {
 				return &apiError{http.StatusBadRequest,
 					fmt.Sprintf("cannot %s a ticket that is %s", req.Action, from)}
 			}
-			// mayWork: ops may act on anything; a depot handler only on a
-			// ticket assigned to them.
 			mayWork := id.Role == "parcel_ops_manager" ||
 				(id.Role == "depot_handler" && assignedTo != nil && *assignedTo == id.UserID)
 			switch req.Action {
@@ -2298,10 +2050,8 @@ func patchComplaint(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// lossReport compiles the parcel's FULL custody history into an evidence
-// report (ANCHOR §13 v). Unlike the public tracking projection, this is
-// authenticated and gated to the parcel's owner or an ops manager, so it
-// carries actor identity — it is the record a loss dispute is proved from.
+// lossReport compiles the parcel's full custody history, with actor identity,
+// for the owner or an ops manager (ANCHOR §13 v).
 func lossReport(pool *db.Pool) gin.HandlerFunc {
 	type evRow struct {
 		EventType  string          `json:"event_type"`
@@ -2314,9 +2064,8 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 	}
 	return func(c *gin.Context) {
 		id := identityOf(c)
-		// D10 step-up: this report compiles actor identity onto the custody
-		// record — the one action we require a fresh OTP for. Fresh means
-		// verified within the last 10 minutes, regardless of session age.
+		// Step-up: compiling actor identity onto the record requires a fresh
+		// OTP (within 10 minutes), regardless of session age.
 		if id.OTPVerifiedAt.IsZero() || time.Since(id.OTPVerifiedAt) > 10*time.Minute {
 			c.JSON(http.StatusForbidden, gin.H{
 				"error": "verification required",
@@ -2371,11 +2120,8 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			// The actor's role is a property of their BELONGING at this
-			// SACCO (D17), not of the person — so the role comes from the
-			// membership, and TracPrac's own staff fall back to their
-			// platform role. The joins are LEFT: an event must never drop
-			// out of the evidence record because a name is missing.
+			// The actor's role comes from the membership at this SACCO (D17);
+			// LEFT joins keep an event from dropping out over a missing name.
 			rows, err := tx.Query(ctx, `
 				SELECT ce.event_type, ce.actor_id, COALESCE(u.name, ''),
 				       COALESCE(ro.name,
@@ -2437,7 +2183,6 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// discountFor finds the configured discount for a named tier.
 func discountFor(tier string, tiers []loyalty.Tier) float64 {
 	for _, t := range tiers {
 		if t.Tier == tier {
@@ -2447,10 +2192,8 @@ func discountFor(tier string, tiers []loyalty.Tier) float64 {
 	return 0
 }
 
-// loyaltyAccountView is one SACCO's rewards for the caller. A customer is
-// not locked to one SACCO (D17), and points are earned PER SACCO, so the
-// view is a list; the flat fields at the top level are the primary
-// account's (the one with the most points).
+// loyaltyAccountView is one SACCO's rewards for the caller; a customer earns
+// points per SACCO.
 type loyaltyAccountView struct {
 	SACCOID   int64   `json:"sacco_id"`
 	SACCOName string  `json:"sacco_name"`
@@ -2462,9 +2205,7 @@ type loyaltyAccountView struct {
 	NextTier  *gin.H  `json:"next_tier,omitempty"`
 }
 
-// myLoyalty is the customer's rewards view: points, tier, discount, the
-// delivered-parcel count behind the tier, progress to the next rung, and the
-// append-only entries ledger.
+// myLoyalty returns points, tier, discount, progress and the entries ledger.
 func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2486,8 +2227,7 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 			acc := loyaltyAccountView{
 				SACCOID:   saccoID,
 				Delivered: delivered,
-				// A nil slice marshals as JSON null; the client contract is
-				// `entries: []` (an empty ledger is a normal state).
+				// A nil slice marshals as JSON null; the client contract is `entries: []`.
 				Entries: make([]gin.H, 0, 8),
 			}
 			if err := tx.QueryRow(ctx,
@@ -2550,9 +2290,8 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 			})
 			return
 		}
-		// The primary account is the one with the most points: the flat
-		// fields keep the shape the app already renders, while `accounts`
-		// shows the breakdown per SACCO.
+		// The flat fields come from the account with the most points; `accounts`
+		// shows the per-SACCO breakdown.
 		primary := accounts[0]
 		for _, a := range accounts[1:] {
 			if a.Points > primary.Points {
@@ -2572,8 +2311,8 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// crmCustomer is the ops customer profile: identity, parcel history, loyalty
-// account + ledger. Ops managers only (observers are analytics-only).
+// crmCustomer is the ops customer profile: identity, parcel history and
+// loyalty account. Ops managers only.
 func crmCustomer(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2594,9 +2333,7 @@ func crmCustomer(pool *db.Pool) gin.HandlerFunc {
 		recent := make([]gin.H, 0, 10)
 		entries := make([]gin.H, 0, 8)
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
-			// The role shown is the one the person holds AT THIS SACCO
-			// (D17): a role is a property of the belonging, not of the
-			// person.
+			// The role shown is the one held at this SACCO (D17).
 			err := tx.QueryRow(ctx, `
 				SELECT u.id, u.name,
 				       COALESCE((SELECT r.name
@@ -2683,7 +2420,7 @@ func crmCustomer(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// crmTiers returns the effective tier configuration (active rows or defaults).
+// crmTiers returns the effective tier configuration.
 func crmTiers(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -2709,8 +2446,7 @@ func crmTiers(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// putCrmTiers replaces the active tier configuration. Per D2 the old rows are
-// retired, never deleted, so a discount change leaves an auditable trace.
+// putCrmTiers replaces the ladder; old rows are retired, never deleted (D2).
 func putCrmTiers(pool *db.Pool) gin.HandlerFunc {
 	type tierIn struct {
 		Tier        string  `json:"tier" binding:"required,oneof=standard silver gold"`
@@ -2739,9 +2475,8 @@ func putCrmTiers(pool *db.Pool) gin.HandlerFunc {
 			}
 			seen[t.Tier] = true
 		}
-		// PUT replaces the whole ladder, so it must be complete. A partial
-		// config would leave EffectiveTiers mixing old and new rungs — or, on
-		// an empty table, dropping the default rungs entirely.
+		// PUT replaces the whole ladder, so a partial config would mix old and new
+		// rungs or drop the defaults.
 		for _, name := range []string{"standard", "silver", "gold"} {
 			if !seen[name] {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "tiers must include standard, silver and gold"})
@@ -2751,9 +2486,8 @@ func putCrmTiers(pool *db.Pool) gin.HandlerFunc {
 		ctx := c.Request.Context()
 		var tiers []loyalty.Tier
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
-			// Retire every active row for the tenant first (never delete —
-			// D2), then insert the new ladder. Whole-config replacement keeps
-			// the active set exactly the three provided rungs.
+			// Retire every active row for the tenant first (never delete — D2),
+			// then insert the new ladder.
 			if _, err := tx.Exec(ctx, `
 				UPDATE loyalty_tiers SET retired_at = now()
 				WHERE sacco_id = $1 AND retired_at IS NULL`,
@@ -2785,10 +2519,8 @@ func putCrmTiers(pool *db.Pool) gin.HandlerFunc {
 }
 
 // analytics is the ops/observer dashboard: headline tiles, complaint
-// breakdowns, resolution time, repeat-customer rate, tier distribution and
-// volume by destination. Observers are read-only (ANCHOR §8); every query
-// here is a read. Depot-level volume needs a parcel↔depot link that does not
-// exist yet (§6.11 open item), so volume is grouped by route destination.
+// breakdowns, resolution time, repeat rate and volume by destination. Volume
+// groups by route destination because no parcel↔depot link exists yet (§6.11).
 func analytics(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)

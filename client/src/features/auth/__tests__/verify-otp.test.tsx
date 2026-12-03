@@ -1,6 +1,4 @@
-// Auth flow test — OTP verification. Verifies a 6-digit code is submitted with
-// the routed phone; verifyOtp() is responsible for storing tokens + hydrating
-// identity (the root gate then redirects).
+// Verify-OTP test: a 6-digit code is submitted with the routed phone.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import VerifyOtpScreen from '../../../../app/(auth)/verify-otp';

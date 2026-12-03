@@ -1,17 +1,5 @@
-// Package loyalty holds the CRM reward rules: how points accrue when a
-// parcel is delivered and how a customer's tier is derived. Like the
-// custody state machine, the rule lives here in the domain layer, not in an
-// HTTP handler, so it is enforced wherever a release is recorded.
-//
-// Design (reconciled with ANCHOR §13 vii and the client mock):
-//   - Points accrue to the SENDING customer — the party who pays the SACCO —
-//     when their parcel is released. The award is appended to loyalty_entries
-//     (an append-only ledger) inside the SAME transaction as the custody
-//     event, so a reward can never disagree with the delivery that earned it.
-//   - Tier counts DELIVERED parcels over a 90-day window, not attempts and
-//     not weight: the schema has no weight column, so the mock's "min
-//     delivered weight" is display-only. Thresholds + discounts are per-SACCO
-//     config (loyalty_tiers); built-in defaults apply when none is set.
+// Package loyalty holds the CRM reward rules: points accrue to the sending customer
+// when a parcel is released, and tier derives from delivered parcels in the window.
 package loyalty
 
 import (
@@ -23,33 +11,27 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// PointsPerDelivery is the default award for one delivered consignment. It
-// is a SACCO policy constant today; a per-SACCO setting can replace it
-// without touching the accrual path.
+// PointsPerDelivery is the default award for one delivered consignment.
 const PointsPerDelivery = 10
 
 // WindowDays is the rolling accumulation window for tier qualification.
 const WindowDays = 90
 
-// Tier is one rung of the loyalty ladder: the delivered-parcel threshold
-// that unlocks it and the discount it carries.
+// Tier is one rung: the delivered-parcel threshold and its discount.
 type Tier struct {
 	Tier        string  `json:"tier"`
 	MinParcels  int     `json:"min_parcels"`
 	DiscountPct float64 `json:"discount_pct"`
 }
 
-// DefaultTiers applies when a SACCO has not configured its own. Ordered by
-// threshold so TierFor can walk it once. Mirrors the client mock:
-// Standard 0–9 (0%), Silver 10–29 (5%), Gold 30+ (10%).
+// DefaultTiers applies when a SACCO has not configured its own (mirrors the client mock).
 var DefaultTiers = []Tier{
 	{Tier: "standard", MinParcels: 0, DiscountPct: 0},
 	{Tier: "silver", MinParcels: 10, DiscountPct: 5},
 	{Tier: "gold", MinParcels: 30, DiscountPct: 10},
 }
 
-// EffectiveTiers returns the SACCO's active tier configuration, or the
-// built-in defaults when it has none. Rows come back ordered by threshold.
+// EffectiveTiers returns the SACCO's active tiers, or the built-in defaults.
 func EffectiveTiers(ctx context.Context, tx db.Tx, saccoID int64) ([]Tier, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT tier, min_parcels, discount_pct
@@ -77,9 +59,8 @@ func EffectiveTiers(ctx context.Context, tx db.Tx, saccoID int64) ([]Tier, error
 	return out, nil
 }
 
-// TierFor picks the highest rung whose threshold the delivered count meets.
-// tiers must be ordered by MinParcels ascending. A count below every
-// threshold falls back to standard / 0% so the answer is always defined.
+// TierFor picks the highest rung the count meets; tiers must be ordered by MinParcels
+// ascending, and a count below every threshold falls back to standard / 0%.
 func TierFor(count int, tiers []Tier) (string, float64) {
 	name, discount := "standard", 0.0
 	for _, t := range tiers {
@@ -90,8 +71,7 @@ func TierFor(count int, tiers []Tier) (string, float64) {
 	return name, discount
 }
 
-// NextTier reports the rung above the current count, for the "parcels to
-// go" progress bar. ok is false when the customer is already at the top.
+// NextTier is the rung above the count, for the "parcels to go" progress bar.
 func NextTier(count int, tiers []Tier) (name string, minParcels int, ok bool) {
 	for _, t := range tiers {
 		if t.MinParcels > count {
@@ -101,9 +81,8 @@ func NextTier(count int, tiers []Tier) (name string, minParcels int, ok bool) {
 	return "", 0, false
 }
 
-// DeliveredCount counts the customer's own consignments (as sender) that
-// reached 'released' inside the accumulation window. parcel_status is the
-// derived view — status is never read from a stored field.
+// DeliveredCount counts the customer's own released parcels inside the window;
+// parcel_status is derived, status is never read from a stored field.
 func DeliveredCount(ctx context.Context, tx db.Tx, phone string) (int, error) {
 	var n int
 	err := tx.QueryRow(ctx, `
@@ -117,12 +96,8 @@ func DeliveredCount(ctx context.Context, tx db.Tx, phone string) (int, error) {
 	return n, err
 }
 
-// Accrue awards the sending customer for one delivered parcel. It runs
-// inside the custody transaction that appended the 'released' event, so the
-// parcel is already visible here and the reward is atomic with the delivery.
-// A sender who is not a registered user earns nothing (no account to credit)
-// — that is a skip, not an error. Any SQL failure returns an error and rolls
-// the whole transaction back, delivery included.
+// Accrue awards the sending customer inside the custody transaction that appended
+// 'released', so the reward is atomic with the delivery. A non-registered sender skips.
 func Accrue(ctx context.Context, tx db.Tx, saccoID, parcelID int64) error {
 	var senderPhone, code string
 	err := tx.QueryRow(ctx,
@@ -150,8 +125,7 @@ func Accrue(ctx context.Context, tx db.Tx, saccoID, parcelID int64) error {
 		return err
 	}
 
-	// One account per (sacco, user). The no-op DO UPDATE forces RETURNING to
-	// fire on the conflict path too, so we always get the account id back.
+	// DO UPDATE forces RETURNING on the conflict path, so we always get the id back.
 	var accountID int64
 	err = tx.QueryRow(ctx, `
 		INSERT INTO loyalty_accounts (sacco_id, user_id)
@@ -175,8 +149,7 @@ func Accrue(ctx context.Context, tx db.Tx, saccoID, parcelID int64) error {
 		return err
 	}
 
-	// Re-derive the tier from the delivered count in the window. The parcel
-	// just released is included, so the customer sees their new tier at once.
+	// Re-derive the tier; the parcel just released is included, so the new tier shows at once.
 	count, err := DeliveredCount(ctx, tx, senderPhone)
 	if err != nil {
 		return err

@@ -1,14 +1,11 @@
-// Packet S11 — CRM reads. These are plain TanStack Query reads over the ops-only
-// endpoints (api.md §7): no custody/outbox involvement. A customer lookup stays
-// disabled until the phone is a valid E.164 number so we never fire a bad path.
+// CRM reads over the ops-only endpoints; no custody/outbox involvement.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 
-// Role is mirrored from the JWT claims in authStore. CRM is ops-only; any other
-// role would get a 403 from the server, so screens show a forbidden state first.
+// Mirrors the JWT claim: CRM is ops-only, other roles get a 403.
 export const CRM_OPS_ROLE = 'parcel_ops_manager';
 
-// Same E.164 rule used by parcel registration: + then 7–15 digits.
+// Same E.164 rule as registration: + then 7–15 digits.
 const E164 = /^\+[1-9]\d{6,14}$/;
 
 export function isValidPhone(phone: string): boolean {
@@ -32,8 +29,7 @@ export function crmTiersKey() {
   return ['crm-tiers'] as const;
 }
 
-// `enabled` lets the screen skip the request entirely for non-ops roles rather
-// than relying on a 403 from the server.
+// `enabled` lets a non-ops screen skip the request instead of awaiting a 403.
 export function useCrmTiers(enabled = true) {
   return useQuery({
     queryKey: crmTiersKey(),

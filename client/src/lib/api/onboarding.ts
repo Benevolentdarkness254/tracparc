@@ -1,19 +1,9 @@
-// Public customer onboarding and invitation-only staff onboarding (D18, D19).
-//
-// Two different doors, deliberately kept apart:
-//
-//   * a CUSTOMER proves the phone is theirs and joins — no invitation, and the
-//     door can only ever mint the `customer` role (src/lib/api/auth.ts owns the
-//     token adoption);
-//   * a SACCO ROLE is operational authority, so it is granted by an ops manager
-//     or TracPrac's tech admin and accepted with a one-time token plus an OTP.
-//
-// The public calls (directory, signup, invitation OTP/accept) are the only ones
-// a signed-out visitor may make; everything else is staff-gated server-side.
+// Public customer onboarding and invitation-only staff onboarding (D18, D19). The customer
+// door mints only `customer`; a SACCO role is operational authority, granted by an ops
+// manager or the tech admin and accepted with a one-time token plus an OTP.
 import { api } from './client';
 import { adoptTokens, type TokenPair } from './auth';
 
-// One SACCO's published face. `contact_phone` is "" when unset, never null.
 export interface PublicSacco {
   id: number;
   name: string;
@@ -27,8 +17,7 @@ export interface SignupResult extends TokenPair {
   scope: string;
   sacco_id: number;
   role: string;
-  // false when the phone already belonged to that SACCO: the existing role is
-  // returned untouched, so signup never demotes a staff member.
+  // false when the phone already belonged to that SACCO: signup never demotes a staff member.
   created: boolean;
 }
 
@@ -49,8 +38,7 @@ export interface StaffInvitation {
   expires_at: string;
   accepted_at?: string | null;
   revoked_at?: string | null;
-  // The person the accepted invitation created; present only once accepted,
-  // and what "retire" addresses.
+  // The accepted invitation created this user; what "retire" addresses.
   user_id?: number;
   status: InvitationStatus;
 }
@@ -86,7 +74,7 @@ export interface OnboardingLink {
 
 export interface InvitationOtpReceipt {
   status: string;
-  // A masked hint ("+2547…678"): the full number stays server-side.
+  // A masked hint ("+2547…678"); the full number stays server-side.
   phone_hint: string;
   sacco_name: string;
   role: string;
@@ -99,8 +87,6 @@ export interface AcceptResult extends TokenPair {
   created: boolean;
 }
 
-// ---------- public (no identity) ----------
-
 export async function listPublicSaccos(): Promise<PublicSacco[]> {
   const { data } = await api.get<{ saccos: PublicSacco[] }>('/v1/saccos');
   return data.saccos;
@@ -111,9 +97,8 @@ export async function getPublicSacco(slug: string): Promise<PublicSacco> {
   return data;
 }
 
-// Create the person and their customer belonging, then adopt the session the
-// server minted. A new customer has no password yet, so the caller routes to
-// /set-password while the JWT's fresh `suv` still allows it.
+// Create the person and their customer belonging, then adopt the server-minted session.
+// A new customer has no password, so the caller routes to /set-password while `suv` allows it.
 export async function signupCustomer(input: {
   phone: string;
   code: string;
@@ -126,14 +111,10 @@ export async function signupCustomer(input: {
   return data;
 }
 
-// ---------- customer (network session) ----------
-
 export async function joinSacco(saccoId: number): Promise<JoinResult> {
   const { data } = await api.post<JoinResult>('/v1/my/join-sacco', { sacco_id: saccoId });
   return data;
 }
-
-// ---------- staff administration (ops manager / platform) ----------
 
 export async function listStaffInvitations(saccoId?: number): Promise<StaffInvitation[]> {
   const { data } = await api.get<{ invitations: StaffInvitation[] }>('/v1/admin/staff/invitations', {
@@ -156,8 +137,7 @@ export async function revokeStaffInvitation(id: number, saccoId?: number): Promi
   await api.post(`/v1/admin/staff/invitations/${id}/revoke`, saccoId ? { sacco_id: saccoId } : {});
 }
 
-// Ends the belonging, never the person (D2, D17): the custody log keeps
-// resolving the actor who handled the parcel.
+// Ends the belonging, never the person (D2, D17): the custody log keeps resolving the actor.
 export async function retireStaff(userId: number, saccoId?: number): Promise<void> {
   await api.post(`/v1/admin/staff/retire/${userId}`, saccoId ? { sacco_id: saccoId } : {});
 }
@@ -188,7 +168,43 @@ export async function getOnboardingLink(saccoId?: number): Promise<OnboardingLin
   return data;
 }
 
-// ---------- invitation acceptance (no identity) ----------
+export interface OnboardSaccoInput {
+  name: string;
+  slug?: string;
+  tagline?: string;
+  contact_phone?: string;
+  public_signup?: boolean;
+  // The first operations manager, invited in the same step.
+  admin_name: string;
+  admin_phone: string;
+}
+
+export interface OnboardSaccoResult {
+  sacco: {
+    id: number;
+    name: string;
+    slug: string;
+    tagline: string;
+    contact_phone: string;
+    public_signup: boolean;
+  };
+  invitation: {
+    id: number;
+    role: string;
+    phone: string;
+    name: string;
+    expires_at: string;
+    // Shown ONCE: only the hash is stored server-side.
+    token: string;
+    accept_path: string;
+  };
+}
+
+// Creates the SACCO and its first manager's invitation, so a tenant is never left without an operator.
+export async function onboardSacco(input: OnboardSaccoInput): Promise<OnboardSaccoResult> {
+  const { data } = await api.post<OnboardSaccoResult>('/v1/admin/saccos', input);
+  return data;
+}
 
 export async function requestInvitationOtp(token: string): Promise<InvitationOtpReceipt> {
   const { data } = await api.post<InvitationOtpReceipt>('/v1/auth/staff/otp', { token });

@@ -1,11 +1,5 @@
-// Account surface tests (RNTL + jest.mock endpoints, NO MSW).
-//
-// The avatar is the way into the account, and the account is where the three
-// things a stuck user needs live: who they are, how to report a technical
-// problem, and how to sign out. These tests assert the account screen shows
-// the person's own details (never another account's), that the report form
-// posts what the user typed, and that the app-bar avatar only appears for a
-// signed-in session — the sign-in screens share the same AppBar.
+// Account tests: own details, the issue report post, and the app-bar avatar
+// appearing only for a signed-in session.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import AccountScreen from '../../../../app/(app)/account/index';
@@ -32,8 +26,7 @@ jest.mock('../../../lib/api/endpoints', () => ({
 
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
-// The account reads where the person belongs (D17). A customer may hold one
-// membership per SACCO; the screen names it on the SACCO row.
+// The account reads where the person belongs (D17); the screen names the SACCO.
 jest.mock('../useMemberships', () => ({
   useMemberships: () => ({
     data: {

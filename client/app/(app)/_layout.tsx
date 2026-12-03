@@ -1,6 +1,4 @@
-// Authenticated app shell: role-aware navigation (bottom tabs on phones, left
-// rail on tablets/desktop — width-driven, not platform-driven) plus the global
-// offline banner, around every (app) screen.
+// Authenticated app shell: role-aware navigation plus the global offline banner.
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Slot } from 'expo-router';

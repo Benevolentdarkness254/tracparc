@@ -1,10 +1,5 @@
-// Depot manifest tests (RNTL + jest.mock endpoints, NO MSW).
-//
-// The manifest is the depot counter's hand-over: only depot staff may load a
-// vehicle, and the server's state machine accepts a dispatch only after the
-// parcel's ID was issued. The screen mirrors both rules, so these tests assert
-// that the crew is kept out and that an unfinished parcel is never offered
-// for dispatch.
+// Manifest tests: only depot staff may load a vehicle, and a dispatch is offered
+// only after the parcel's ID was issued.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import ManifestScreen from '../../../../app/(app)/parcels/manifest';
@@ -32,12 +27,11 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The identity.role selector decides who may dispatch; emulate it the same
-// way the staff-parcels test does.
+// The identity.role selector decides who may dispatch.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
-// The dispatch is queued on the device by the outbox; the capture bridge is
-// stubbed so the test never opens a database.
+// The dispatch is queued on the device by the outbox; stub the capture bridge
+// so the test never opens a database.
 jest.mock('../../../lib/custody/capture', () => ({
   captureCustody: jest.fn(),
   rememberParcel: jest.fn(),
@@ -48,9 +42,8 @@ jest.mock('../../../lib/sync/syncService', () => ({
   useSyncStore: jest.fn((selector: (s: unknown) => unknown) => selector({ run: jest.fn() })),
 }));
 
-// Paper's Menu measures the anchor before it can open, which never settles
-// under jest — the menu is flattened to a plain View, like the FlashList
-// mock in the staff-parcels suite.
+// Paper's Menu measures its anchor before opening, which never settles under
+// jest, so the menu is flattened to a plain View.
 jest.mock('react-native-paper', () => {
   const actual = jest.requireActual('react-native-paper');
   const ReactLocal = require('react');
@@ -81,8 +74,7 @@ const vehicles = [
 ];
 const depots = [{ id: '1', name: 'Nairobi' }];
 
-// The ready parcel has its ID; the other one is still waiting for price,
-// payment and the ID at the counter.
+// The ready parcel has its ID; the other still waits for price and payment.
 const depotParcels = [
   {
     id: 1,
@@ -145,7 +137,6 @@ it('offers only the parcels whose ID was issued for dispatch', async () => {
   await waitFor(() => expect(view.getByTestId('manifest-list')).toBeTruthy());
   expect(view.getByTestId('manifest-depot-code-1')).toBeTruthy();
   expect(view.getByTestId('manifest-pick-1')).toBeTruthy();
-  // The parcel still missing price, payment and ID is listed, not offered.
   expect(view.getByTestId('manifest-depot-code-2')).toBeTruthy();
   expect(view.queryByTestId('manifest-pick-2')).toBeNull();
   expect(view.getByText('Not ready — finish price, payment and ID first')).toBeTruthy();
@@ -164,8 +155,7 @@ it('queues the dispatch on the device and confirms it', async () => {
   await fireEvent.press(view.getByTestId('manifest-depot-option-Nairobi'));
 
   await fireEvent.press(view.getByTestId('manifest-pick-1'));
-  // Expo's native button label is not an RN <Text> node: assert its
-  // accessible name (set on the Host) instead.
+  // Expo's native button label is not an RN <Text> node: assert its accessible name.
   expect(view.getByLabelText('Dispatch 1 parcels')).toBeTruthy();
 
   await fireEvent.press(view.getByTestId('manifest-dispatch'));

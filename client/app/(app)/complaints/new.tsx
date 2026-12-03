@@ -1,7 +1,5 @@
-// Raise a complaint — DIRECT API write (like parcel registration): the server
-// allocates the C-0001 ticket id, so there is nothing to queue in the outbox.
-// Contract: POST /v1/complaints (api.md §5). On success we show the returned
-// ticket verbatim rather than guessing an id locally.
+// Raise a complaint — direct API write: the server allocates the ticket id, so
+// there is nothing to queue in the outbox.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -29,7 +27,6 @@ const issueLabel: Record<IssueType, string> = {
   other: 'Other',
 };
 
-// Keep the ticket shape tied to the endpoint's declared response.
 type Ticket = Awaited<ReturnType<typeof endpoints.raiseComplaint>>;
 
 export default function NewComplaint() {

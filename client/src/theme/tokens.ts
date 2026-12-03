@@ -1,28 +1,11 @@
-// TracPrac design tokens — "Refined Minimal" system.
-// A calmer, more editorial take on the brand: a soft off-white canvas (light) /
-// lifted near-black (dark) so white cards float without shadows, hairline
-// borders, generous whitespace, a single vivid sapphire accent, and softer
-// corners. Dependency-free so native, web and tests can import it without
-// pulling UI libs.
-//
-// NOTE: this retunes the earlier "Operations Enterprise" palette. The canonical
-// spec in ~/Projects/tracparc/docs/client/DESIGN.md should be updated to match.
-//
-// Brand seed colours (user-supplied 19 Nov 2026), kept verbatim for the primary
-// CTA and accents; all other roles are tonal derivatives of these five:
-//   electric sapphire #0B60FE · ink black #01090C · white #FFFFFF
-//   ocean twilight   #3149C4 · sky aqua #0ACEFF
-//
-// DARK-MODE RULE: components must read colors from the RESOLVED theme via
-// useTheme() (src/theme/ThemeProvider), never import lightColors/darkColors
-// directly. Typography/spacing/radius are mode-agnostic and may be imported
-// statically. `card` is the one mode-dependent semantic surface (light: white,
-// dark: one tier above the canvas) — always use colors.card for card surfaces.
+// TracPrac design tokens — "Refined Minimal"; dependency-free so native, web and tests
+// can import it. Components must read colours from the RESOLVED theme via useTheme(),
+// never import lightColors/darkColors; type/spacing/radius may be imported statically.
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
-/** The five seed colours, exported so docs/tests can assert the exact brand. */
+/** The five seed colours. */
 export const brand = {
   electricSapphire: '#0B60FE',
   inkBlack: '#01090C',
@@ -31,8 +14,7 @@ export const brand = {
   skyAqua: '#0ACEFF',
 } as const;
 
-// Full MD3 color-role set (camelCase, mirrors react-native-paper) plus the
-// surface-container tiers, a mode-aware `card` semantic, and `scrim`.
+// Full MD3 colour-role set plus surface-container tiers, a mode-aware `card` and `scrim`.
 export interface ThemeColors {
   primary: string;
   onPrimary: string;
@@ -68,18 +50,15 @@ export interface ThemeColors {
   inverseSurface: string;
   inverseOnSurface: string;
   inversePrimary: string;
-  // Mode-aware elevated container (cards, tables, inputs, sheets).
   card: string;
   scrim: string;
 }
 
-// Light — soft off-white canvas with white cards floating above it (depth via
-// layering, not shadow), electric-sapphire CTA, ocean-twilight secondary, and a
-// sky-aqua accent. Hairline borders are a very light cool grey.
+// Light — off-white canvas, white cards, sapphire CTA, ocean-twilight secondary.
 export const lightColors: ThemeColors = {
   primary: brand.electricSapphire,
   onPrimary: brand.white,
-  primaryContainer: brand.electricSapphire, // brand CTA fill, white text
+  primaryContainer: brand.electricSapphire,
   onPrimaryContainer: brand.white,
   secondary: brand.oceanTwilight,
   onSecondary: brand.white,
@@ -93,7 +72,7 @@ export const lightColors: ThemeColors = {
   onError: brand.white,
   errorContainer: '#FDE7E4',
   onErrorContainer: '#93000A',
-  background: '#F6F8FB', // soft cool canvas — lets white cards read as floating
+  background: '#F6F8FB',
   onBackground: '#0E141B',
   surface: brand.white,
   onSurface: '#0E141B',
@@ -107,7 +86,7 @@ export const lightColors: ThemeColors = {
   surfaceContainerHigh: '#E4E9F1',
   surfaceContainerHighest: '#DDE3EC',
   outline: '#8A94A2',
-  outlineVariant: '#E6EAF0', // hairline border — barely-there separation
+  outlineVariant: '#E6EAF0',
   inverseSurface: '#0E141B',
   inverseOnSurface: '#F5F7FA',
   inversePrimary: brand.oceanTwilight,
@@ -115,13 +94,11 @@ export const lightColors: ThemeColors = {
   scrim: 'rgba(6, 12, 20, 0.40)',
 };
 
-// Dark — a lifted near-black canvas (softer than pure ink) with cards one tier
-// above it, the same electric-sapphire CTA (white text), and sky-aqua accents
-// bright enough to read on dark. Hairline borders are a low-contrast slate.
+// Dark — lifted near-black canvas with cards one tier above, same CTAs and accents.
 export const darkColors: ThemeColors = {
-  primary: '#7AA6FF', // sapphire tint for accessible accent text/icons on dark
+  primary: '#7AA6FF',
   onPrimary: '#0A0F14',
-  primaryContainer: brand.electricSapphire, // brand CTA fill kept in dark
+  primaryContainer: brand.electricSapphire,
   onPrimaryContainer: brand.white,
   secondary: '#AEBBFF',
   onSecondary: '#0A1638',
@@ -135,7 +112,7 @@ export const darkColors: ThemeColors = {
   onError: '#690005',
   errorContainer: '#93000A',
   onErrorContainer: '#FFDAD6',
-  background: '#0A0F14', // lifted near-black — gentle, not the harsh pure ink
+  background: '#0A0F14',
   onBackground: '#E8EDF3',
   surface: '#0A0F14',
   onSurface: '#E8EDF3',
@@ -149,18 +126,15 @@ export const darkColors: ThemeColors = {
   surfaceContainerHigh: '#1D242D',
   surfaceContainerHighest: '#242C36',
   outline: '#5E6B78',
-  outlineVariant: '#232A33', // hairline border — subtle separation on dark
+  outlineVariant: '#232A33',
   inverseSurface: '#E6ECF2',
   inverseOnSurface: '#0E141B',
   inversePrimary: brand.oceanTwilight,
-  card: '#12171E', // one tier above the canvas
+  card: '#12171E',
   scrim: 'rgba(0, 0, 0, 0.60)',
 };
 
-// Derived parcel status (from the custody log, never a mutable field). Semantic
-// data-viz palette, kept distinct from the saturated brand blue. Blue/aqua
-// shades echo the new seed colours; amber and green remain for their universal
-// warning/success meaning.
+// Derived parcel status colours (status comes from the custody log, never a field).
 export type ParcelStatus =
   | 'registered'
   | 'with_vehicle'
@@ -182,7 +156,6 @@ export const statusColors: Record<ParcelStatus, StatusColor> = {
   delivered: { bg: '#DCFCE7', fg: '#166534', label: 'Delivered' },
 };
 
-// Dark status chips: dark saturated containers + light text (same hue semantics).
 export const darkStatusColors: Record<ParcelStatus, StatusColor> = {
   registered: { bg: '#1B2550', fg: '#BAC6FF', label: 'Registered' },
   with_vehicle: { bg: '#3D3200', fg: '#F5D98A', label: 'With vehicle' },
@@ -191,7 +164,7 @@ export const darkStatusColors: Record<ParcelStatus, StatusColor> = {
   delivered: { bg: '#14381F', fg: '#A9D9B0', label: 'Delivered' },
 };
 
-// Outbox / sync surface states reuse the status semantics.
+// Outbox sync states reuse the status semantics.
 export interface SyncColor {
   bg: string;
   fg: string;
@@ -207,16 +180,13 @@ export const darkSyncColors: Record<'pending' | 'sent' | 'parked', SyncColor> = 
   parked: { bg: '#93000A', fg: '#FFDAD6' },
 };
 
-// Spacing — strict 4px baseline grid, with an extra-generous xxl for airy
-// section breaks in the minimal layout.
+// 4px baseline grid, with an extra-generous xxl for airy section breaks.
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 40 } as const;
 
-// Radius — Refined Minimal "Soft": a gentle, modern roundness (base 8) that is
-// welcoming without feeling pillowy. `full` stays reserved for status pills,
-// chips and progress counters.
+// Soft radii; `full` is reserved for status pills, chips and progress counters.
 export const radius = { sm: 4, base: 8, md: 10, lg: 14, xl: 20, full: 9999 } as const;
 
-// Inter only. Family names must match the keys passed to useFonts in the layout.
+// Inter only; family names must match the keys passed to useFonts in the layout.
 export const fonts = {
   regular: 'Inter_400Regular',
   medium: 'Inter_500Medium',
@@ -224,10 +194,7 @@ export const fonts = {
   bold: 'Inter_700Bold',
 } as const;
 
-// Exact type scale, refined for an editorial feel: large headings carry a
-// slightly tighter negative tracking so they read crisp and intentional.
-// headline-xl scales to 26 on <640px (handled by responsive helpers at the
-// screen level, not here).
+// Type scale; headlineXl drops to 26 on <640px via the responsive helpers.
 export const type = {
   headlineXl: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.4 },
   headlineLg: { fontFamily: fonts.semiBold, fontSize: 24, lineHeight: 32, letterSpacing: -0.2 },

@@ -1,11 +1,6 @@
-// A session ends when the tokens end — and the cached rows end with it.
-//
-// The query cache lives in a module (src/lib/queryClient.ts), so it outlives a
-// sign-out unless something drains it. Without the drain, the next account to
-// sign in on this device sees the previous one's rows — their name on the home
-// screen, their parcels, their complaint tickets — until each query refetches.
-// The profile query is keyed by the user id as well, so one stale key cannot
-// serve another person's data.
+// The query cache lives in a module, so it outlives a sign-out: without the
+// drain the next account here sees the previous one's rows. The profile key
+// still carries the user id.
 import { queryClient } from '../../../lib/queryClient';
 import { useAuthStore } from '../../../lib/auth/authStore';
 

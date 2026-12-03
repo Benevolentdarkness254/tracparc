@@ -1,12 +1,4 @@
-// Role-aware home. A time-of-day greeting banner replaces the old "signed in
-// as" hero, followed by a responsive quick-action grid (1 column on phones, 2
-// on tablet, 3 on desktop). Account/SACCO stay as a compact line for support
-// and test automation. Theme toggle lives in the header as a single icon.
-//
-// Administrators get one more section above the workspace: the admin tiles
-// answer "what is waiting for me" at a glance (issue reports, registry
-// conflicts, configured domains, last import), and each tile is the door into
-// the screen that does the work.
+// Role-aware home: greeting banner, admin tiles, responsive quick actions.
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
 import { Host, Row, Text as ExpoText } from '@expo/ui';
@@ -46,8 +38,7 @@ function primaryRoute(role: string): string {
     case 'observer':
       return '/analytics';
     case 'tech_admin':
-      // The registry overview is the administrator's front door; the issue
-      // queue is the tile beside it, not the landing card.
+      // The registry overview is the administrator's front door.
       return '/registry';
     case 'depot_handler':
     case 'vehicle_crew':
@@ -57,10 +48,7 @@ function primaryRoute(role: string): string {
   }
 }
 
-// Grid items grow to fill the row instead of taking a fixed share of it: the
-// old percentage left a void on wide screens whenever the row held one card
-// (a lone administrator card sat at ~31% of the width). Phones still show one
-// card per row.
+// Grid items grow to fill the row; phones still show one card per row.
 function gridItem(columns: number): ViewStyle {
   return {
     flexGrow: 1,
@@ -69,8 +57,7 @@ function gridItem(columns: number): ViewStyle {
   };
 }
 
-// The newest import across every configured domain: the administrator cares
-// when the reference data was last refreshed, not when each domain was.
+// The newest import across every domain.
 function newestImportAt(rows: ConfigStateRow[] | undefined): string | null {
   if (!rows) return null;
   return rows.reduce<string | null>((newest, row) => {
@@ -99,16 +86,13 @@ function AdminDashboard() {
   const configState = useConfigState();
 
   const reportCount = reports.data?.length ?? 0;
-  // The conflicts endpoint groups by domain, so the count the administrator
-  // wants is the number of individual conflicts, not the number of domains
-  // that happen to hold one.
+  // The endpoint groups by domain; the count wanted is of individual conflicts.
   const conflictCount =
     conflicts.data?.reduce((sum, entry) => sum + (entry.conflicts?.length ?? 0), 0) ?? 0;
   const domainCount = configState.data?.length ?? 0;
   const lastImport = newestImportAt(configState.data);
 
-  // A failed query must not take the dashboard down: the tile shows what is
-  // known ("—") and the rest of the home keeps working.
+  // A failed query must not take the dashboard down.
   const tiles: AdminTile[] = [
     {
       key: 'issues',
@@ -213,13 +197,9 @@ export default function Home() {
 
   return (
     <Screen title="Home" testID="home-screen" right={<ThemeToggle testID="home-theme" />}>
-      {/* One composed column: without it the home hugged the left edge on a
-          desktop browser and the page read as a broken layout. */}
+      {/* One composed column; without it the page hugs the left edge on desktop. */}
       <View style={styles.contentColumn}>
-        {/* Quiet brand banner — a calm tinted surface with one solid accent
-            chip. A full-width saturated blue slab read as an alarm banner, not
-            a greeting; the sapphire is reserved for the actions the user
-            actually takes. */}
+        {/* Quiet brand banner; the accent is reserved for user actions. */}
         <Host
           colorScheme={isDark ? 'dark' : 'light'}
           style={[
@@ -273,8 +253,7 @@ export default function Home() {
           </Row>
         </Host>
 
-        {/* Identity card — the avatar opens the account (details, sign out,
-            report an issue) and keeps the support hooks visible. */}
+        {/* Identity card; the avatar opens the account. */}
         <View
           style={[
             styles.accountStrip,
@@ -292,10 +271,8 @@ export default function Home() {
           </View>
         </View>
 
-        {/* The administrator's own work, above the generic workspace. */}
         {isAdmin ? <AdminDashboard /> : null}
 
-        {/* Responsive quick actions — the same role-driven NAV_ITEMS as the shell. */}
         <View style={styles.workspaceHeading}>
           <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
             <ExpoText

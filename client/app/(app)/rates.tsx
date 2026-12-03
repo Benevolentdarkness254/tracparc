@@ -1,9 +1,6 @@
-// Packet S07 — staff price table. Contract: GET /v1/rates (read),
-// PUT /v1/config/rates (create/update) and POST /v1/config/rates/retire
-// (whole-destination retire) for ops managers / tech admins.
-// Config rows are retired, never hard-deleted (ANCHOR D2/D8): custody history
-// references them. Retiring removes all three size cells of a destination at
-// once so the D1 completeness grid is never left broken.
+// Staff price table (ops managers / tech admins). Config rows are retired, never
+// hard-deleted (ANCHOR D2/D8) — custody history references them — and a retire
+// covers all three size cells so the D1 completeness grid is never left broken.
 import React, { useState } from 'react';
 import { View, Text, TextInput, ScrollView, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -28,8 +25,7 @@ const EDIT_ROLES = ['parcel_ops_manager', 'tech_admin'];
 const SIZES = ['small', 'medium', 'large'] as const;
 type Size = (typeof SIZES)[number];
 
-// One destination is one editable unit: the D1 grid requires all three size
-// cells together, so a partial destination can never be saved or retired.
+// A destination is one editable unit: all three size cells together (D1).
 type DraftGroup = {
   id: string;
   destination: string;
@@ -143,8 +139,6 @@ export default function RatesScreen() {
   async function onRetire(index: number) {
     const group = groups[index];
     if (!group) return;
-    // A brand-new destination only exists in the draft — nothing on the server
-    // to retire yet.
     if (!group.isNew) {
       setSaving(true);
       setNotice(null);
@@ -225,7 +219,6 @@ export default function RatesScreen() {
       {!editing && isLoading ? (
         <LoadingState label="Loading rates…" testID="rates-loading" />
       ) : !editing && (isError || !data) ? (
-        // testID="rates" makes ErrorState derive the required `rates-retry` testID.
         <ErrorState
           message="Could not load rates."
           onRetry={() => void refetch()}

@@ -1,10 +1,7 @@
 //go:build integration
 
-// The account area and the technical issue queue.
-//
-// A signed-in user sees their own details and can file a technical problem
-// report; the technical administrators and the parcel operations manager read
-// the queue. A report is append-only and never touches the custody log.
+// The account area and the technical issue queue; reports are append-only and
+// never touch the custody log.
 package main
 
 import (
@@ -12,17 +9,13 @@ import (
 	"testing"
 )
 
-// techAdminHeaders is TracPrac's own technical administrator — the staff
-// role that reads the issue queue. DevAuth trusts the headers, but the id is
-// the seeded platform staff member (user 5) so the identity matches the role
-// (D17).
+// techAdminHeaders is the seeded platform staff member (user 5), so the identity
+// matches the role.
 func techAdminHeaders() map[string]string {
 	return map[string]string{"X-User-Id": "5", "X-Sacco-Id": "1", "X-Role": "tech_admin"}
 }
 
-// findIssueReport finds one report in a queue response. The suite shares one
-// database, so the queue holds reports from other tests too — the id is what
-// identifies the report under test.
+// findIssueReport locates a report by id; the shared DB holds other tests' rows.
 func findIssueReport(t *testing.T, body map[string]any, id int64) map[string]any {
 	t.Helper()
 	reports, _ := body["reports"].([]any)
@@ -38,7 +31,6 @@ func findIssueReport(t *testing.T, body map[string]any, id int64) map[string]any
 	return nil
 }
 
-// A sender files a report and the ops manager finds it in the queue.
 func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 	h := newTestRouter()
 
@@ -84,7 +76,6 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 		t.Fatalf("app_version = %v", row["app_version"])
 	}
 
-	// The technical administrator reads the same queue.
 	code, body = doJSON(t, h, http.MethodGet, "/v1/admin/issue-reports", nil, techAdminHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("tech admin queue = %d %v", code, body)
@@ -93,8 +84,7 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 		t.Fatalf("tech admin queue missing the report: %v", body)
 	}
 
-	// The version and the device are optional: a report filed without them
-	// says "unknown", not "the empty string".
+	// Optional context reads as unknown, not the empty string.
 	code, body = doJSON(t, h, http.MethodPost, "/v1/issue-reports", map[string]any{
 		"category": "network",
 		"subject":  "No signal",
@@ -117,7 +107,6 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 	}
 }
 
-// The queue is not the customer's to browse.
 func TestIntegration_SenderCannotReadTheIssueQueue(t *testing.T) {
 	h := newTestRouter()
 	code, body := doJSON(t, h, http.MethodGet, "/v1/admin/issue-reports", nil, customerHeaders())
@@ -126,7 +115,6 @@ func TestIntegration_SenderCannotReadTheIssueQueue(t *testing.T) {
 	}
 }
 
-// A report that says nothing useful is not a report.
 func TestIntegration_IssueReportValidation(t *testing.T) {
 	h := newTestRouter()
 	for _, tc := range []struct {
@@ -149,7 +137,6 @@ func TestIntegration_IssueReportValidation(t *testing.T) {
 	}
 }
 
-// The account area: who is signed in.
 func TestIntegration_MyProfile(t *testing.T) {
 	h := newTestRouter()
 	code, body := doJSON(t, h, http.MethodGet, "/v1/my/profile", nil, customerHeaders())

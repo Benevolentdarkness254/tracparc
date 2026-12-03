@@ -1,6 +1,4 @@
-// Packet S13 test — read-screen pattern (jest.mock endpoints + RNTL), NO MSW.
-// Clone of exemplar A (parcel-detail.test.tsx) adapted to the loss report.
-// This projection INCLUDES actor identity, so the test asserts actor names appear.
+// Loss report test: this projection includes actor identity, so actor names appear.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import LossReportScreen from '../../../../app/(app)/loss-report/[code]';
@@ -64,10 +62,8 @@ it('renders the evidence with actor identity and the source line', async () => {
   await waitFor(() => expect(view.getByTestId('loss-parcel')).toBeTruthy());
   expect(view.getByTestId('loss-booking')).toBeTruthy();
   expect(view.getByTestId('loss-timeline')).toBeTruthy();
-  // Actor identity is rendered in the custody timeline (evidence completeness).
   expect(view.getAllByText(/Alice Wanjiku/).length).toBeGreaterThan(0);
   expect(view.getByText(/Carol Muthoni/)).toBeTruthy();
-  // Provenance footer.
   expect(view.getByTestId('loss-source')).toBeTruthy();
   expect(view.getByText(/Source: immutable custody log/)).toBeTruthy();
 });

@@ -15,24 +15,14 @@ import (
 )
 
 // SourceAdapter is the one interface every reference-data source implements.
-// APIAdapter and FileImporter return the same Row shape so the pipeline below
-// is source-agnostic — downstream code never learns where a row came from.
 type SourceAdapter interface {
 	Fetch(ctx context.Context, d Domain) ([]Row, error)
 	Source() Source
-	// Digest identifies the exact bytes fetched (file SHA-256 or API ETag);
-	// recorded in import_reports for reproducibility.
+	// Digest identifies the exact bytes fetched (file SHA-256 or API ETag).
 	Digest() string
 }
 
-// ---------- FileImporter (CSV) ----------
-// CSV-first per the approved plan. XLSX/physical documents are digitised to
-// CSV or entered manually; adding a direct XLSX reader later needs no change
-// below because it only has to produce []Row.
-
-// FileImporter reads one CSV per domain from a directory. Filenames follow
-// the generator output: depots.csv, routes.csv, vehicles.csv, crew.csv,
-// staff.csv, rates.csv.
+// FileImporter reads one CSV per domain from a directory.
 type FileImporter struct {
 	Dir string
 }
@@ -43,8 +33,7 @@ func (f FileImporter) path(d Domain) string {
 	return strings.TrimRight(f.Dir, "/") + "/" + string(d) + ".csv"
 }
 
-// Digest is the SHA-256 of all domain CSVs concatenated in fixed order, so a
-// report identifies the exact import bundle regardless of read order.
+// Digest is the SHA-256 of all domain CSVs concatenated in a fixed order.
 func (f FileImporter) Digest() string {
 	h := sha256.New()
 	for _, d := range []Domain{Depots, Routes, Vehicles, Crew, Staff, Rates} {
@@ -84,17 +73,15 @@ func (f FileImporter) Fetch(_ context.Context, d Domain) ([]Row, error) {
 				row[strings.TrimSpace(key)] = rec[c]
 			}
 		}
-		// Backward compatibility: generator writes "vehicle_plate"/"depot_name".
+		// Generator writes "vehicle_plate"/"depot_name".
 		rows = append(rows, row)
 		_ = i
 	}
 	return rows, nil
 }
 
-// ---------- APIAdapter (read-only HTTP GET) ----------
-// Points at the demo pilot registry (:8090) for fixtures. A real SACCO API
-// is configuration (base URL + optional key), not bespoke code (D2/§9).
-
+// APIAdapter does a read-only HTTP GET against a registry; a real SACCO API is
+// configuration (base URL + optional key), not bespoke code (D2/§9).
 type APIAdapter struct {
 	BaseURL string
 	Key     string
@@ -111,8 +98,7 @@ func (a APIAdapter) http() *http.Client {
 }
 
 func (a APIAdapter) Digest() string {
-	// The API has no stable file digest; fetch records the ETag/Last-Modified
-	// at request time. A constant here means "source is live, not a file".
+	// No stable API digest; "api:live" means the source is live, not a file.
 	return "api:live"
 }
 

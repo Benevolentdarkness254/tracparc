@@ -1,12 +1,7 @@
 //go:build integration
 
-// Crew roster, dispatch validation and vehicle manifest (ANCHOR §8, D12).
-//
-// The depot assigns a crew member to a vehicle; that assignment is the whole
-// of a crew member's authority over parcels. The dispatch — the hand-over —
-// belongs to the depot counter and must name a vehicle that exists and a
-// depot that is on the network. The manifest is what is already on the
-// truck.
+// Crew roster, dispatch validation and vehicle manifest: a crew member's
+// authority is exactly the vehicle the roster assigns them, and no more.
 package main
 
 import (
@@ -17,7 +12,6 @@ import (
 	"tracparc/server/internal/custody"
 )
 
-// crewRosterRow finds one crew member in a roster response.
 func crewRosterRow(t *testing.T, body map[string]any, userID int64) map[string]any {
 	t.Helper()
 	assignments, _ := body["assignments"].([]any)
@@ -36,8 +30,7 @@ func crewRosterRow(t *testing.T, body map[string]any, userID int64) map[string]a
 func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 	h := newTestRouter()
 
-	// Start from a known state: the crew member is on no truck. (The suite
-	// shares one database, so another test may have put them on one.)
+	// Start from a known state; the suite shares one database.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/crew-assignments", map[string]any{
 		"user_id": 2, "vehicle_id": nil,
 	}, depotHeaders())
@@ -45,7 +38,6 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("unassign = %d %v", code, body)
 	}
 
-	// The roster lists every crew member, assigned or not.
 	code, body = doJSON(t, h, http.MethodGet, "/v1/crew-assignments", nil, depotHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("crew roster = %d %v", code, body)
@@ -58,8 +50,7 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("crew member starts with a vehicle: %v", row)
 	}
 
-	// A crew member with no truck has no load: they cannot work a parcel,
-	// even one the depot has already dispatched onto a truck.
+	// No truck means no load, even for a dispatched parcel.
 	_, parcelID := registerStaffParcel(t, h, depotHeaders())
 	counterWork(t, h, parcelID, 1)
 	result := custodyEvent(t, h, crewHeaders(), parcelID, custody.InTransit, map[string]any{"depot": "Nakuru"})
@@ -70,14 +61,12 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("unexpected rejection: %v", result)
 	}
 
-	// The depot puts them on the truck — now the same parcel is theirs.
 	assignCrewToVehicle(t, h, 2, 1)
 	result = custodyEvent(t, h, crewHeaders(), parcelID, custody.InTransit, map[string]any{"depot": "Nakuru"})
 	if result["accepted"] != true {
 		t.Fatalf("crew transit = %v", result)
 	}
 
-	// The roster reflects the assignment, with the plate the depot sees.
 	code, body = doJSON(t, h, http.MethodGet, "/v1/crew-assignments", nil, depotHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("crew roster = %d %v", code, body)
@@ -93,7 +82,6 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("plate = %v", row["plate"])
 	}
 
-	// The other truck's load is not theirs.
 	_, otherID := registerStaffParcel(t, h, depotHeaders())
 	counterWork(t, h, otherID, 2)
 	result = custodyEvent(t, h, crewHeaders(), otherID, custody.InTransit, map[string]any{"depot": "Nakuru"})
@@ -101,7 +89,6 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("crew touched another vehicle's load: %v", result)
 	}
 
-	// Taking them off the truck ends their authority and empties their list.
 	code, body = doJSON(t, h, http.MethodPost, "/v1/crew-assignments", map[string]any{
 		"user_id": 2, "vehicle_id": nil,
 	}, depotHeaders())
@@ -116,8 +103,7 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		t.Fatalf("crew still sees the load after being unassigned: %v", body)
 	}
 
-	// The roster is depot business: neither a crew member nor a customer may
-	// read it or write it.
+	// The roster is depot business.
 	for _, tc := range []struct {
 		name    string
 		method  string
@@ -136,7 +122,6 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 		}
 	}
 
-	// A roster entry must name a crew member and a real vehicle.
 	for _, tc := range []struct {
 		name    string
 		payload map[string]any
@@ -180,8 +165,7 @@ func TestIntegration_DispatchValidation(t *testing.T) {
 		t.Fatalf("unexpected rejection: %v", result)
 	}
 
-	// A vehicle that does not exist would put the parcel on a ghost truck
-	// that no crew member can ever touch.
+	// A ghost truck no crew member could ever touch.
 	result = custodyEvent(t, h, depotHeaders(), parcelID, custody.Dispatched, map[string]any{
 		"vehicle_id": 999, "depot": "Nairobi",
 	})
@@ -192,7 +176,6 @@ func TestIntegration_DispatchValidation(t *testing.T) {
 		t.Fatalf("unexpected rejection: %v", result)
 	}
 
-	// An invented depot is a place the parcel can never arrive at.
 	result = custodyEvent(t, h, depotHeaders(), parcelID, custody.Dispatched, map[string]any{
 		"vehicle_id": 1, "depot": "Atlantis",
 	})
@@ -203,7 +186,6 @@ func TestIntegration_DispatchValidation(t *testing.T) {
 		t.Fatalf("unexpected rejection: %v", result)
 	}
 
-	// The real hand-over goes through.
 	result = custodyEvent(t, h, depotHeaders(), parcelID, custody.Dispatched, map[string]any{
 		"vehicle_id": 1, "depot": "Nairobi",
 	})
@@ -218,7 +200,6 @@ func TestIntegration_ArrivalValidation(t *testing.T) {
 	counterWork(t, h, parcelID, 1)
 	assignCrewToVehicle(t, h, 2, 1)
 
-	// The crew hands the parcel in at a real depot.
 	result := custodyEvent(t, h, crewHeaders(), parcelID, custody.Arrived, map[string]any{"depot": "Atlantis"})
 	if result["accepted"] == true {
 		t.Fatalf("arrival at an unknown depot: %v", result)
@@ -258,7 +239,6 @@ func TestIntegration_VehicleManifest(t *testing.T) {
 		t.Fatalf("manifest missing the dispatched parcel: %v", body)
 	}
 
-	// A crew member has no business reading the depot's manifest.
 	code, body = doJSON(t, h, http.MethodGet, "/v1/vehicles/1/manifest", nil, crewHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("crew read the manifest = %d %v", code, body)

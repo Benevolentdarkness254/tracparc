@@ -1,14 +1,6 @@
-// Complaint queue — the staff side of ticket handling (ANCHOR §13 vi, §17 D7).
-//
-// Two audiences share this screen because the server scopes it by role:
-//   • parcel ops manager — every ticket in the tenant; they delegate a ticket
-//     to a depot handler from the ticket detail (the picker lists handlers).
-//   • depot handler — only the tickets assigned to them, i.e. the ones they
-//     are expected to resolve locally.
-// Both audiences see who raised the ticket and how to reach them: the depot
-// handler works the complaint locally, so the customer's contact is part of
-// the ticket, not something they have to go and look up.
-// The filter chips narrow what the server returns; they never widen it.
+// Complaint queue — the staff side (ANCHOR §13 vi, §17 D7): the ops manager sees
+// every ticket, a depot handler only theirs. Filter chips narrow the server's
+// result; they never widen it.
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -26,8 +18,7 @@ import { useComplaintQueue } from '../../../src/features/complaints/useComplaint
 import { useAuthStore } from '../../../src/lib/auth/authStore';
 import type { Complaint } from '../../../src/lib/api/endpoints';
 
-// Complaint workflow states reuse the parcel status palette so light/dark keep
-// the same semantics (open → assigned → responded → closed is forward-only).
+// Workflow states reuse the parcel palette (open → assigned → responded → closed).
 const statusTone: Record<Complaint['status'], ParcelStatus> = {
   open: 'registered',
   assigned: 'with_vehicle',

@@ -1,6 +1,5 @@
-// Declarative field config for one-action custody capture forms. Flash builder
-// clones any entry to make a dedicated screen; the generic [code].tsx screen
-// renders these dynamically. Payload keys match the server's event contracts.
+// Field config for one-action custody capture forms; payload keys match the
+// server's event contracts.
 export interface FieldSpec {
   key: string;
   label: string;
@@ -42,14 +41,9 @@ export function formFor(type: string): EventFormSpec | undefined {
   return EVENT_FORMS.find((form) => form.type === type);
 }
 
-// Which roles may originate each event. This mirrors the server's role matrix
-// (server/internal/custody/ingest.go): the capture form must not offer an
-// event the API will refuse, and a crew member must not be shown the depot
-// counter's forms (price, payment, ID, release).
-//
-// `dispatched` is the depot counter's hand-over to the vehicle: the parcel
-// physically changes hands there, so only the depot may record it. The crew
-// records the journey instead (in_transit, arrived).
+// Mirrors the server's role matrix (server/internal/custody/ingest.go) so the
+// form never offers an event the API will refuse. `dispatched` is the depot's
+// physical hand-over to the vehicle; the crew records the journey instead.
 export const EVENT_ROLES: Record<string, string[]> = {
   price_confirmed: ['depot_handler', 'parcel_ops_manager'],
   payment_confirmed: ['depot_handler', 'parcel_ops_manager'],
@@ -60,8 +54,8 @@ export const EVENT_ROLES: Record<string, string[]> = {
   released: ['depot_handler', 'parcel_ops_manager'],
 };
 
-// The forms a role may originate. An unknown role keeps every form: the
-// server is the real gate, and the identity may still be loading.
+// Unknown role keeps every form: the server is the real gate, and the
+// identity may still be loading.
 export function formsForRole(role?: string): EventFormSpec[] {
   if (!role) return EVENT_FORMS;
   return EVENT_FORMS.filter((form) => EVENT_ROLES[form.type]?.includes(role));

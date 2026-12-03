@@ -1,9 +1,7 @@
 //go:build integration
 
-// Public customer onboarding (D18) and the customer's multi-SACCO belonging
-// (D17). These tests exercise the anonymous doors and the real JWT path: a
-// customer signs themselves up with no invitation, and a first parcel at a
-// new SACCO is the act that joins them to it.
+// Public customer onboarding: self-signup with no invitation, and the network
+// token that spans a customer's several SACCOs.
 package main
 
 import (
@@ -18,8 +16,7 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// newOnboardingRouter is the real router with a signing secret, because the
-// public doors mint a session of their own.
+// Real router with a signing secret, because the public doors mint a session.
 func newOnboardingRouter(t *testing.T) http.Handler {
 	t.Helper()
 	t.Setenv("TRACPARC_JWT_SECRET", "integration-secret")
@@ -28,17 +25,13 @@ func newOnboardingRouter(t *testing.T) http.Handler {
 
 var phoneSeq atomic.Int64
 
-// freshPhone returns an unused E.164 Kenyan number. A phone is a global
-// identity (D17), so each run needs its own to stay independent of earlier
-// runs against the same test database.
+// A phone is a global identity, so each run needs an unused number.
 func freshPhone() string {
 	n := time.Now().UnixNano() + phoneSeq.Add(1)
 	return fmt.Sprintf("+2547%08d", n%100000000)
 }
 
-// seedCode writes an OTP row directly. The public endpoints are rate limited
-// (1/60s, 5/hour per phone), so a test that needs a code seeds it rather than
-// calling POST /v1/auth/otp twice.
+// The public OTP endpoints are rate limited, so a test seeds its code directly.
 func seedCode(t *testing.T, phone, code, purpose string) {
 	t.Helper()
 	ctx := context.Background()
@@ -62,7 +55,6 @@ func seedCode(t *testing.T, phone, code, purpose string) {
 	}
 }
 
-// signupCustomer walks the public signup and returns the token response.
 func signupCustomer(t *testing.T, h http.Handler, phone, name string, saccoID int64) map[string]any {
 	t.Helper()
 	seedCode(t, phone, "654321", "signup")
@@ -88,8 +80,6 @@ func bearer(body map[string]any) map[string]string {
 	return map[string]string{"Authorization": "Bearer " + token}
 }
 
-// The public directory is what the onboarding screen shows before anyone is
-// signed in: every SACCO that publishes a profile, and one profile by slug.
 func TestIntegration_PublicSaccoDirectory(t *testing.T) {
 	h := newOnboardingRouter(t)
 
@@ -123,9 +113,8 @@ func TestIntegration_PublicSaccoDirectory(t *testing.T) {
 	}
 }
 
-// Signup creates the global person and their customer belonging in one
-// transaction, then signs them in. Signing up again is idempotent: the same
-// phone keeps one identity and one membership at that SACCO.
+// Signup creates the person and the customer belonging in one transaction; a
+// repeat signup keeps one identity and one membership.
 func TestIntegration_SignupVerify(t *testing.T) {
 	h := newOnboardingRouter(t)
 	phone := freshPhone()
@@ -144,7 +133,6 @@ func TestIntegration_SignupVerify(t *testing.T) {
 		t.Fatalf("signup returned no refresh token: %v", body)
 	}
 
-	// The token is a real session: it can read the customer's belonging.
 	code, memberships := doJSON(t, h, http.MethodGet, "/v1/my/memberships", nil, bearer(body))
 	if code != http.StatusOK {
 		t.Fatalf("signup memberships = %d %v", code, memberships)
@@ -158,7 +146,6 @@ func TestIntegration_SignupVerify(t *testing.T) {
 		t.Fatalf("membership role = %v", row["role"])
 	}
 
-	// The identity carries the onboarding provenance.
 	ctx := context.Background()
 	var channel, name, source string
 	err := db.WithTx(ctx, testPool, 1, func(tx db.Tx) error {
@@ -173,8 +160,6 @@ func TestIntegration_SignupVerify(t *testing.T) {
 		t.Fatalf("signup provenance = channel %q source %q", channel, source)
 	}
 
-	// A second signup on the same phone returns the existing identity and
-	// does not rewrite the name or add a second membership.
 	seedCode(t, phone, "111222", "signup")
 	code, again := doJSON(t, h, http.MethodPost, "/v1/auth/signup/verify", map[string]any{
 		"phone":    phone,
@@ -203,10 +188,8 @@ func TestIntegration_SignupVerify(t *testing.T) {
 	}
 }
 
-// The authenticated map is a caller-scope read (D17): a customer's token has
-// no SACCO claim, so it must be resolved across their memberships, while a
-// staff token reads its own tenant. This is the regression test for the
-// customer-side 404 that made the logged-in map disappear.
+// A customer token names no SACCO, so its reads resolve across the caller's
+// memberships; a staff token reads its own tenant.
 func TestIntegration_AuthenticatedTrackingFollowsScope(t *testing.T) {
 	h := newOnboardingRouter(t)
 	phone := freshPhone()
@@ -232,8 +215,6 @@ func TestIntegration_AuthenticatedTrackingFollowsScope(t *testing.T) {
 		return parcelCode
 	}
 
-	// The customer's first SACCO and, after a transaction auto-join, their
-	// second one both resolve through the network token.
 	first := register(1, 1)
 	second := register(2, 2)
 	for _, parcelCode := range []string{first, second} {
@@ -248,8 +229,7 @@ func TestIntegration_AuthenticatedTrackingFollowsScope(t *testing.T) {
 		}
 	}
 
-	// Tenant staff keep their one-SACCO read: the same parcel is visible to
-	// the depot handler and the crew member of that SACCO.
+	// Staff keep their one-SACCO read.
 	dev := newTestRouter()
 	for _, headers := range []map[string]string{opsHeaders(), crewHeaders()} {
 		code, body := doJSON(t, dev, http.MethodGet,
@@ -259,7 +239,6 @@ func TestIntegration_AuthenticatedTrackingFollowsScope(t *testing.T) {
 		}
 	}
 
-	// An unknown code is 404, not an empty map.
 	code, body := doJSON(t, dev, http.MethodGet,
 		"/v1/parcels/TP-NOPE/tracking", nil, opsHeaders())
 	if code != http.StatusNotFound {
@@ -296,8 +275,7 @@ func TestIntegration_CustomerRoutesFollowSacco(t *testing.T) {
 	phone := freshPhone()
 	signup := signupCustomer(t, h, phone, "Route Customer", 1)
 
-	// A network token names no SACCO, so the customer names it for the route
-	// picker. Their own SACCO and a public SACCO both resolve.
+	// A network token names no SACCO, so the customer names it for the picker.
 	for _, saccoID := range []int64{1, 2} {
 		code, body := doJSON(t, h, http.MethodGet,
 			fmt.Sprintf("/v1/routes?sacco_id=%d", saccoID), nil, bearer(signup))
@@ -310,7 +288,6 @@ func TestIntegration_CustomerRoutesFollowSacco(t *testing.T) {
 		}
 	}
 
-	// Without a target the network token has no tenant to read.
 	code, body := doJSON(t, h, http.MethodGet, "/v1/routes", nil, bearer(signup))
 	if code != http.StatusBadRequest {
 		t.Fatalf("customer routes without sacco = %d %v, want 400", code, body)
@@ -335,7 +312,7 @@ func TestIntegration_SignupRejectsSigninCode(t *testing.T) {
 }
 
 // An unknown SACCO is rejected before the code is spent, so the customer can
-// correct the choice and use the same code.
+// correct the choice and reuse the code.
 func TestIntegration_SignupUnknownSaccoKeepsCode(t *testing.T) {
 	h := newOnboardingRouter(t)
 	phone := freshPhone()
@@ -362,14 +339,13 @@ func TestIntegration_SignupUnknownSaccoKeepsCode(t *testing.T) {
 	}
 }
 
-// A signed-in customer joins further SACCOs themselves. The belonging is
-// idempotent, and staff sessions cannot use the customer door.
+// A signed-in customer joins further SACCOs themselves; the belonging is
+// idempotent and staff sessions cannot use the customer door.
 func TestIntegration_JoinSacco(t *testing.T) {
 	h := newOnboardingRouter(t)
 	phone := freshPhone()
 	signup := signupCustomer(t, h, phone, "Network Customer", 1)
 
-	// Already a member at 1: returns the existing role, created=false.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/my/join-sacco",
 		map[string]any{"sacco_id": 1}, bearer(signup))
 	if code != http.StatusOK {
@@ -379,7 +355,6 @@ func TestIntegration_JoinSacco(t *testing.T) {
 		t.Fatalf("rejoin created = %v, want false", body["created"])
 	}
 
-	// SACCO 2 is a real second relationship (D17): one person, two SACCOs.
 	code, body = doJSON(t, h, http.MethodPost, "/v1/my/join-sacco",
 		map[string]any{"sacco_id": 2}, bearer(signup))
 	if code != http.StatusOK {
@@ -401,7 +376,6 @@ func TestIntegration_JoinSacco(t *testing.T) {
 		t.Fatalf("customer should belong to two SACCOs: %v", memberships)
 	}
 
-	// A staff session is not a customer network session.
 	dev := newTestRouter()
 	code, body = doJSON(t, dev, http.MethodPost, "/v1/my/join-sacco",
 		map[string]any{"sacco_id": 2}, opsHeaders())
@@ -409,7 +383,6 @@ func TestIntegration_JoinSacco(t *testing.T) {
 		t.Fatalf("staff join-sacco = %d %v, want 403", code, body)
 	}
 
-	// The door is on the customer JWT path, so it also validates the target.
 	code, body = doJSON(t, h, http.MethodPost, "/v1/my/join-sacco",
 		map[string]any{"sacco_id": 999}, bearer(signup))
 	if code != http.StatusNotFound {
@@ -418,13 +391,12 @@ func TestIntegration_JoinSacco(t *testing.T) {
 }
 
 // Sending a first parcel IS doing business with the SACCO (D18): the customer
-// gets a membership with source 'transaction' instead of a hand-written join.
+// joins with source 'transaction' instead of a hand-written join.
 func TestIntegration_FirstParcelJoinsSacco(t *testing.T) {
 	h := newOnboardingRouter(t)
 	phone := freshPhone()
 	signup := signupCustomer(t, h, phone, "Parcel Customer", 1)
 
-	// One membership so far: registration without sacco_id is unambiguous.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/parcels", map[string]any{
 		"route_id":        2,
 		"sender_name":     "Parcel Customer",
@@ -451,7 +423,7 @@ func TestIntegration_FirstParcelJoinsSacco(t *testing.T) {
 		t.Fatalf("auto-join source = %q, want transaction", source)
 	}
 
-	// Now the customer belongs to two SACCOs, so a write must name one.
+	// Two memberships now, so a write must name one.
 	code, body = doJSON(t, h, http.MethodPost, "/v1/parcels", map[string]any{
 		"route_id":        1,
 		"sender_name":     "Parcel Customer",

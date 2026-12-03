@@ -1,9 +1,6 @@
-// Axios client with a single-flight refresh flow:
-//  - attach the in-memory access token to every authenticated request;
-//  - on 401, refresh ONCE (concurrent 401s share one promise), rotate both
-//    tokens, then replay the original request once;
-//  - if refresh fails or there is no refresh token, clear the session.
-// The refresh call uses plain axios (no interceptors) to avoid recursion.
+// Axios client with single-flight refresh: attach the in-memory access token; on 401 refresh
+// ONCE (concurrent 401s share one promise), rotate both tokens, replay once; on failure clear
+// the session. Refresh uses plain axios (no interceptors) to avoid recursion.
 import axios, {
   AxiosError,
   type AxiosInstance,
@@ -41,7 +38,7 @@ async function doRefresh(): Promise<boolean> {
   const refresh = await tokenStore.getRefresh();
   if (!refresh) return false;
   try {
-    // Plain axios instance — must not pass through the 401 interceptor.
+    // Plain axios: must not pass through the 401 interceptor.
     const { data } = await axios.post(
       `${API_BASE_URL}/v1/auth/refresh`,
       { refresh_token: refresh },
@@ -76,14 +73,11 @@ api.interceptors.response.use(
     if (status !== 401 || !original || original._retry) {
       return Promise.reject(error);
     }
-    // Auth endpoints surface their own 401s (invalid code, phone not
-    // provisioned). Refreshing/retrying here would double-post the verify
-    // request, burn a valid refresh token on a bad code, and turn a clear
-    // "invalid code" into a confusing delayed failure.
+    // Auth endpoints surface their own 401s; retrying would double-post verify and burn a token.
     if (AUTH_PATHS.some((p) => (original.url ?? '').startsWith(p))) {
       return Promise.reject(error);
     }
-    // Don't try to refresh when the refresh call itself failed.
+    // The refresh call itself failed; don't recurse.
     if ((original.url ?? '').startsWith('/v1/auth/refresh')) {
       await useAuthStore.getState().clear();
       return Promise.reject(error);
@@ -94,14 +88,12 @@ api.interceptors.response.use(
       await useAuthStore.getState().clear();
       return Promise.reject(error);
     }
-    // Retry with the new token (request interceptor will attach it).
     return api(original);
   },
 );
 
-// Cold-start rehydration. The access token is memory-only, so a stored refresh
-// token is the only credential that survives an app restart; spend it once here
-// to obtain a fresh access token and hydrate the identity store before routing.
+// Cold-start rehydration: the stored refresh token is the only credential surviving a restart;
+// spend it once to get an access token and hydrate identity before routing.
 export async function bootstrapSession(): Promise<boolean> {
   if (tokenStore.getAccess() && useAuthStore.getState().status === 'authenticated') {
     return true;
@@ -109,10 +101,7 @@ export async function bootstrapSession(): Promise<boolean> {
   return refreshOnce();
 }
 
-// Map an axios error to {message, code} from the server's error body. The
-// auth endpoints carry a machine-readable `code` (step_up_required,
-// reverification_required, password_not_set, account_locked, wrong_password)
-// that drives client routing — apiErrorMessage keeps the plain message.
+// Maps an axios error to {message, code}; the auth codes drive client routing.
 export function apiErrorCode(error: unknown): { message: string; code?: string } {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as { error?: string; code?: string } | undefined;

@@ -1,5 +1,4 @@
-// Packet S07 test — read-screen pattern (jest.mock endpoints + RNTL), NO MSW.
-// Clone of exemplar A (parcel-detail.test.tsx) adapted to the rates table.
+// Rates screen test: destination, size chip and fee, plus empty/error states.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import RatesScreen from '../../../../app/(app)/rates';

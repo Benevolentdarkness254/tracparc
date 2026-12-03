@@ -1,16 +1,7 @@
 package main
 
-// Staff-scoped parcel views.
-//
-// ANCHOR §8 splits the work: a depot handler works with the parcels waiting
-// at the counter, a vehicle crew member works with the parcels on their
-// vehicle. Neither sees the whole SACCO — that widening lives in
-// GET /v1/my/parcels and exists so a depot handler can find the parcel they
-// registered for a customer, not so a crew member can browse the network.
-//
-// The registry carries no staff→depot or staff→vehicle link, so the scope is
-// read from the custody log: the dispatched event is the hand-over, and the
-// derived status says where the parcel is now.
+// Staff-scoped parcel views: depot staff see counter parcels, crew see their
+// own truck's load. Both are read through the derived status, never a stored field.
 
 import (
 	"log/slog"
@@ -24,7 +15,6 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// staffParcel is one row of a staff parcel list.
 type staffParcel struct {
 	ID          int64      `json:"id"`
 	Code        string     `json:"code"`
@@ -35,13 +25,9 @@ type staffParcel struct {
 	VehicleID   *int64     `json:"vehicle_id,omitempty"`
 }
 
-// vehicleParcels lists the parcels on the caller's vehicle (crew only).
-//
-// A parcel is on board when it is still with the vehicle or in transit, and
-// when it reached that vehicle through a dispatch. The crew member's own
-// vehicle comes from the roster (custody.CrewVehicle): the depot put them
-// on that truck, and only that truck's load is theirs. A crew member with no
-// assignment has no truck, so nothing is on board.
+// vehicleParcels lists the caller's load: on board means the derived status is
+// with_vehicle or in_transit and the last dispatch named the member's vehicle
+// (custody.CrewVehicle).
 func vehicleParcels(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -58,8 +44,7 @@ func vehicleParcels(pool *db.Pool) gin.HandlerFunc {
 				return err
 			}
 			vehicleID = vid
-			// No truck on the roster and none in the log: there is no load
-			// to show. The sentinel never matches a vehicle id.
+			// No truck means no load; the sentinel never matches a vehicle id.
 			sentinel := int64(-1)
 			if vid != nil {
 				sentinel = *vid
@@ -101,10 +86,7 @@ func vehicleParcels(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// depotParcels lists the parcels waiting in the depot network: registered
-// (price, payment and ID still to do at the counter) or arrived (waiting for
-// the owner's release code). Anything on a vehicle or already delivered is
-// not a depot parcel any more.
+// depotParcels lists the counter work: registered or arrived parcels only.
 func depotParcels(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -145,7 +127,6 @@ func depotParcels(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// manifestParcel is one row of a vehicle manifest.
 type manifestParcel struct {
 	ID               int64      `json:"id"`
 	Code             string     `json:"code"`
@@ -153,12 +134,7 @@ type manifestParcel struct {
 	LastHandoffAt    *time.Time `json:"last_handoff_at,omitempty"`
 }
 
-// vehicleManifest lists what is on one vehicle (depot staff and ops).
-//
-// The manifest is DERIVED from the custody log, never stored: a parcel rides
-// the vehicle its dispatch named until it is released. The depot needs it
-// before loading more onto a truck — the manifest is what tells them the
-// truck is already carrying half the route.
+// vehicleManifest is DERIVED from the custody log, never stored.
 func vehicleManifest(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)

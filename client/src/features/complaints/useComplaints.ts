@@ -1,11 +1,9 @@
-// Complaints — TanStack Query server state. Read keys mirror the packet contract
-// (S10). Raising/patching a ticket is a direct API write from the screen (like
-// parcel registration): the server allocates the C-0001 ticket id, so there is
-// no local id to queue in the outbox and no custody event to capture here.
+// Complaints reads. Raising/patching is a direct API write from the screen like
+// registration: the server allocates the C-0001 id, so nothing queues in the
+// outbox and no custody event is captured here.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 
-// Customer view: only tickets raised by the signed-in user.
 export function useMyComplaints() {
   return useQuery({
     queryKey: ['my-complaints'],
@@ -13,7 +11,7 @@ export function useMyComplaints() {
   });
 }
 
-// Ops queue: all tickets (ops) or assigned-only (depot). Optional status filter.
+// All tickets for ops, assigned-only for depot; optional status filter.
 export function useComplaintQueue(status?: string) {
   return useQuery({
     queryKey: ['complaint-queue', status],
@@ -21,8 +19,7 @@ export function useComplaintQueue(status?: string) {
   });
 }
 
-// Single ticket detail. Read through the "my" endpoint so a customer cannot
-// pull someone else's ticket; ops screens may use the queue result instead.
+// Read through the "my" endpoint so a customer cannot pull someone else's ticket.
 export function useComplaint(id: number, enabled = true) {
   return useQuery({
     queryKey: ['complaint', id],
@@ -31,10 +28,8 @@ export function useComplaint(id: number, enabled = true) {
   });
 }
 
-// Staff-side single ticket read. The customer endpoint only serves the
-// raiser, so ops managers and depot handlers read through the ops endpoint —
-// which scopes visibility server-side (depot handlers see only their own
-// tickets).
+// Staff read through the ops endpoint, which scopes visibility server-side
+// (depot handlers see only their own tickets).
 export function useStaffComplaint(id: number, enabled = true) {
   return useQuery({
     queryKey: ['staff-complaint', id],
@@ -43,8 +38,7 @@ export function useStaffComplaint(id: number, enabled = true) {
   });
 }
 
-// Depot handlers a ticket can be delegated to. Ops-only on the server, so the
-// hook stays disabled for anyone else.
+// Ops-only on the server, so the hook stays disabled for anyone else.
 export function useComplaintAssignees(enabled = true) {
   return useQuery({
     queryKey: ['complaint-assignees'],

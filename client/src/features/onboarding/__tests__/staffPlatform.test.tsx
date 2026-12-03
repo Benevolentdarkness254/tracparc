@@ -1,6 +1,5 @@
 import { press, resetOnboardingMocks, signedIn } from '../testHarness';
-// D17/D19: TracPrac's tech admin is platform staff — it picks any SACCO and
-// may grant the SACCO-level admin role there.
+// D17/D19: the tech admin is platform staff — it picks any SACCO.
 import React from 'react';
 import { waitFor } from '@testing-library/react-native';
 import StaffOnboardingScreen from '../../../../app/(app)/admin/staff';

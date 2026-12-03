@@ -1,11 +1,8 @@
 package main
 
-// One-time-code issuance and consumption, shared by every exchange that
-// proves a phone: sign-in, signup and staff-invitation acceptance.
-//
-// The issue policy lives in one INSERT: one live code per phone, a 60-second
-// cooldown and five codes per rolling hour. Keeping it here means a new
-// purpose cannot accidentally bypass the SMS-cost guard.
+// One-time-code issuance and consumption, shared by every phone-proving
+// exchange. The policy lives in one INSERT so a new purpose cannot bypass the
+// SMS-cost guard.
 
 import (
 	"context"
@@ -18,15 +15,14 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// otpPurposes is the closed set of exchanges a code may be issued for.
 var otpPurposes = map[string]bool{
 	"signin":     true,
 	"signup":     true,
 	"invitation": true,
 }
 
-// issueOtp writes a fresh code and returns its plaintext so the caller can
-// deliver it. pgx.ErrNoRows means the cooldown/hourly cap refused the issue.
+// issueOtp returns the plaintext so the caller can deliver it; pgx.ErrNoRows
+// means the cooldown or hourly cap refused the issue.
 func issueOtp(ctx context.Context, pool *db.Pool, phone, purpose string) (string, error) {
 	plain, hash := auth.NewCode()
 	var issued int
@@ -57,12 +53,9 @@ func issueOtp(ctx context.Context, pool *db.Pool, phone, purpose string) (string
 	return plain, nil
 }
 
-// consumeOtp checks a code against the stored hash and spends it. A wrong
-// attempt increments the counter and returns ok=false with a NIL error: the
-// transaction must COMMIT the counter, or the five-attempt cap is illusory.
-//
-// The purpose must match exactly, so a sign-in code can never be spent
-// creating an account or accepting an invitation.
+// consumeOtp returns ok=false with a NIL error on a wrong attempt: the caller
+// must COMMIT the counter or the five-attempt cap is illusory. The purpose must
+// match exactly.
 func consumeOtp(ctx context.Context, tx db.Tx, phone, code, purpose string) (bool, error) {
 	var codeHash, storedPurpose string
 	var attempts int

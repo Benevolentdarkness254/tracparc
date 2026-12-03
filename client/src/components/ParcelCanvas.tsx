@@ -1,10 +1,5 @@
-// Native map canvas — the ONLY file that imports react-native-maps.
-//
-// Metro picks ParcelCanvas.web.tsx for the web platform. That is not a
-// nicety: react-native-maps' native specs call codegenNativeComponent, which
-// react-native-web does not provide, so importing the package on the web
-// crashes the app at load with
-// "_reactNativeWebDistIndex.codegenNativeComponent is not a function".
+// Native map canvas — the only file importing react-native-maps; Metro serves
+// ParcelCanvas.web.tsx on web, where its native specs crash the bundle.
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
@@ -19,8 +14,7 @@ export interface ParcelCanvasProps {
   markerTestID: string;
 }
 
-// Zoom window around the fix: tight enough to read a neighbourhood, wide
-// enough that a coarse phone fix still lands inside the viewport.
+// Tight enough to read a neighbourhood, wide enough for a coarse fix.
 const REGION_DELTA = 0.02;
 
 export function ParcelCanvas({
@@ -34,9 +28,8 @@ export function ParcelCanvas({
 }: ParcelCanvasProps) {
   const mapRef = useRef<MapView>(null);
 
-  // The marker moves as new fixes arrive, so the viewport must follow it.
-  // initialRegion alone only frames the FIRST fix: after a few polls the
-  // vehicle can drive out of the visible map while the marker is still there.
+  // initialRegion only frames the first fix, so follow later polls or the
+  // vehicle drives out of the viewport.
   useEffect(() => {
     mapRef.current?.animateToRegion(
       {

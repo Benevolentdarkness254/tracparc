@@ -1,12 +1,7 @@
-// Exemplar A — READ-HEAVY screen. Flash builder clones this pattern for every
-// detail/tracking/inbox screen. contract: GET /v1/parcels/:code (api.md §4).
-//
-// The door depends on who is asking. Staff read the staff projection (it
-// carries the actor ids of the custody log). A customer reads their OWN
-// parcel through GET /v1/my/parcels/:code, which answers for a parcel they
-// SENT as well as one sent TO them — a customer is often both sides of the
-// courier — and 404s anything else, so a customer never receives the
-// internal actor ids.
+// Parcel detail: staff read the staff projection (it carries the custody log's
+// actor ids). A customer reads their OWN parcel via /v1/my/parcels/:code, which
+// answers for parcels they sent or received and 404s anything else, so a
+// customer never receives internal actor ids.
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { View, Text, StyleSheet } from 'react-native';
@@ -27,9 +22,8 @@ export default function ParcelDetailScreen() {
   const staff = useParcel(code, !isCustomer);
   const owned = useOwnedParcel(code, isCustomer);
   const { data, isLoading, isError, refetch } = isCustomer ? owned : staff;
-  // Tracking is a second read: the parcel projection carries the custody
-  // timeline, the tracking projection carries the derived position. A parcel
-  // without a vehicle fix simply has no map.
+  // Tracking is a second read: the parcel projection has the timeline, the
+  // tracking projection the derived position. No vehicle fix, no map.
   const tracking = useTracking(code);
 
   const timeline = (data?.timeline ?? []).map((entry, index) => ({

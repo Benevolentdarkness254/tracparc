@@ -370,6 +370,29 @@ EXPO_PUBLIC_API_BASE_URL=http://192.168.1.20:8080 docker compose build web
 docker compose up -d
 ```
 
+**"SharedArrayBuffer is not defined" when saving on the web — why?**
+
+The offline outbox uses `expo-sqlite`'s synchronous web API, which needs
+`SharedArrayBuffer`. Browsers only expose it to cross-origin-isolated pages, so
+the web server must send these headers on the HTML response:
+
+```
+Cross-Origin-Embedder-Policy: credentialless
+Cross-Origin-Opener-Policy: same-origin
+```
+
+`client/metro.config.js` adds them in development (including the SPA HTML
+fallback), and `client/nginx.conf` adds them to the Docker web image. For any
+other production host, configure the same headers there. Verify with
+`window.crossOriginIsolated === true`; a page that is not isolated cannot save
+to the on-device outbox.
+
+**Use `http://localhost:8082` for the web client.** A plain `http://<LAN-IP>`
+URL is not a secure context, so the browser hides `SharedArrayBuffer` even
+when the headers are present. LAN/phone testing needs HTTPS (for example an
+HTTPS tunnel for both the web client and the API); the Android/iOS apps do not
+have this restriction.
+
 **Why does the seed service log "database already seeded (4 users) — skipping"?**
 
 The fixtures are not idempotent, so the seed runs once against an empty database and then

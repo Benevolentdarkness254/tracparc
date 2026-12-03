@@ -1,33 +1,8 @@
 package custody
 
-// Vehicle scope for crews.
-//
-// ANCHOR §8: a vehicle crew drives the route; depot staff hand the parcels
-// over. The registry used to carry no crew→vehicle link at all, so the
-// authority of a crew member was inferred from the custody log — whoever
-// last dispatched a parcel owned that truck. That inference is too weak to
-// be an authority: it made "which truck is this person driving" a side
-// effect of the day's work, and it let a crew member with no truck touch
-// every dispatched parcel until the first one narrowed it down.
-//
-// The roster (crew_assignments, migration 000011) states it instead: depot
-// staff assign a crew member to a vehicle, and that assignment scopes what
-// the crew member may touch. The rules:
-//
-//   - a crew member with no vehicle has no parcels: there is nothing on a
-//     truck they do not drive;
-//   - any crew event requires the parcel to have been dispatched, and to be
-//     on the SAME vehicle the crew member drives — a crew member may not
-//     touch another truck's load.
-//
-// The roster is the ONLY source of that authority. Deriving the truck from
-// the custody log instead would make a crew member's reach depend on what
-// they happened to touch first, which is not an authority at all.
-//
-// Without this, the role matrix alone would let any crew member record
-// custody on any parcel in the SACCO. The matrix answers "may this ROLE
-// record this EVENT"; the scope answers "may this CREW MEMBER record it on
-// THIS PARCEL".
+// Vehicle scope for crews: the crew_assignments roster is the only source of the
+// truck, and a crew member may only touch parcels on their own truck. Inferring
+// the truck from the custody log is too weak to be an authority.
 
 import (
 	"context"
@@ -38,9 +13,7 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// vehicleOf returns the vehicle recorded by the most recent dispatch on the
-// given parcel. nil means the parcel was never dispatched, or the dispatch
-// carried no vehicle id — in both cases there is no vehicle to be on.
+// vehicleOf returns the vehicle of the most recent dispatch, or nil.
 func vehicleOf(ctx context.Context, tx db.Tx, parcelID int64) (*int64, error) {
 	var vehicleID *int64
 	err := tx.QueryRow(ctx, `
@@ -59,16 +32,8 @@ func vehicleOf(ctx context.Context, tx db.Tx, parcelID int64) (*int64, error) {
 	return vehicleID, nil
 }
 
-// CrewVehicle returns the vehicle a crew member is driving.
-//
-// The roster answers it, and only the roster: an ACTIVE crew_assignments row
-// names the truck. There is deliberately NO fallback to the custody log —
-// inferring "this person drives that truck" from what they happened to
-// touch made their authority depend on the day's work rather than on a
-// stated fact, and let a crew member with no truck reach another truck's
-// load by touching one parcel first. A crew member with no assignment has
-// no truck, and therefore no load: the depot puts them on a vehicle before
-// they take a parcel.
+// CrewVehicle reads the truck from the active crew_assignments row only. There is
+// deliberately no fallback to the custody log, which is not an authority.
 func CrewVehicle(ctx context.Context, tx db.Tx, actorID int64) (*int64, error) {
 	var rosterVehicle *int64
 	err := tx.QueryRow(ctx, `
@@ -86,9 +51,7 @@ func CrewVehicle(ctx context.Context, tx db.Tx, actorID int64) (*int64, error) {
 	return rosterVehicle, nil
 }
 
-// vehicleExists reports whether the vehicle is an active vehicle of the
-// tenant. A dispatch onto a vehicle nobody can drive is a handover that
-// never happened, so the registry is the gate.
+// vehicleExists gates a dispatch to an active vehicle of the tenant.
 func vehicleExists(ctx context.Context, tx db.Tx, saccoID, vehicleID int64) (bool, error) {
 	var ok bool
 	err := tx.QueryRow(ctx, `
@@ -98,13 +61,8 @@ func vehicleExists(ctx context.Context, tx db.Tx, saccoID, vehicleID int64) (boo
 	return ok, err
 }
 
-// depotExists reports whether the name is a depot of the tenant.
-//
-// A tenant whose depot registry is EMPTY is not blocked: the registry is
-// reference data, and refusing every hand-over because the import has not
-// run yet would strand the counter. Once the registry HAS depots, the name
-// must be one of them — an invented depot is a place the parcel can never
-// arrive at.
+// depotExists: an empty depot registry does not block hand-overs (reference data
+// may not be imported yet); once it has depots, the name must be one of them.
 func depotExists(ctx context.Context, tx db.Tx, saccoID int64, name string) (bool, error) {
 	var total int
 	if err := tx.QueryRow(ctx, `
@@ -124,17 +82,13 @@ func depotExists(ctx context.Context, tx db.Tx, saccoID int64, name string) (boo
 	return ok, err
 }
 
-// MayCrewTouch reports whether a crew member may record an event on a parcel.
-// See the file comment for the rules; the only one that needs the database is
-// the vehicle comparison.
+// MayCrewTouch: only the vehicle comparison needs the database.
 func MayCrewTouch(ctx context.Context, tx db.Tx, actorID, parcelID int64) (bool, error) {
 	myVehicle, err := CrewVehicle(ctx, tx, actorID)
 	if err != nil {
 		return false, err
 	}
 	if myVehicle == nil {
-		// No truck on the roster and none in the log: this crew member has
-		// no load, so there is nothing they may touch.
 		return false, nil
 	}
 	parcelVehicle, err := vehicleOf(ctx, tx, parcelID)
@@ -142,7 +96,6 @@ func MayCrewTouch(ctx context.Context, tx db.Tx, actorID, parcelID int64) (bool,
 		return false, err
 	}
 	if parcelVehicle == nil {
-		// Never dispatched: the parcel is still at the depot, not on a truck.
 		return false, nil
 	}
 	return *myVehicle == *parcelVehicle, nil

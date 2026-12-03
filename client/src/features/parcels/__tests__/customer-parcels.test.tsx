@@ -1,8 +1,5 @@
-// A customer is often BOTH sides of the courier: they send a parcel to
-// someone AND receive another from someone else. The list must show both
-// groups, name the counterpart, and the customer must be able to open and
-// track either one — through the ownership door, which accepts sender OR
-// recipient.
+// A customer is often both sides of the courier, so the list shows sent and
+// received; opening goes through the ownership door (sender OR recipient).
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import ParcelsScreen from '../../../../app/(app)/parcels/index';
@@ -54,7 +51,6 @@ const mockUseAuthStore = useAuthStore as unknown as jest.Mock;
 
 const mockRole: { current: string } = { current: 'sender' };
 
-// The parcel the customer SENT.
 const sentParcel = {
   id: 3,
   code: 'TP-SENT01',
@@ -67,7 +63,6 @@ const sentParcel = {
   created_at: '2026-11-17T08:00:00Z',
 };
 
-// The parcel sent TO the customer.
 const receivedParcel = {
   id: 4,
   code: 'TP-TO-ME01',
@@ -125,8 +120,8 @@ it('splits the list into the parcels sent and the parcels to me', async () => {
   const view = await renderWithProviders(<ParcelsScreen />);
   await waitFor(() => expect(view.getByTestId('my-parcels-list')).toBeTruthy());
 
-  // fireEvent.press is async in RNTL v14 — without the await the state
-  // update lands outside act() and the list never re-renders.
+  // fireEvent.press is async in RNTL v14; without the await the state update
+  // lands outside act() and the list never re-renders.
   await fireEvent.press(view.getByTestId('my-parcels-filter-sent'));
   expect(view.getByText('TP-SENT01')).toBeTruthy();
   expect(view.queryByText('TP-TO-ME01')).toBeNull();
@@ -145,7 +140,6 @@ it('opens a customer parcel through the ownership door, never the staff one', as
   await waitFor(() => expect(view.getByTestId('parcel-content')).toBeTruthy());
   expect(mockedGetMyParcel).toHaveBeenCalledWith('TP-SENT01');
   expect(mockedGetParcel).not.toHaveBeenCalled();
-  // Tracking still works for the customer's own parcel.
   expect(view.getByTestId('parcel-map')).toBeTruthy();
 });
 

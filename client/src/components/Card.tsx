@@ -1,6 +1,4 @@
-// Elevated card, dense data rows and a compact data table — the high-density
-// building blocks for ops screens. Flat outline depth (no shadows) per the
-// Operations Enterprise system. All colors from useTheme().
+// Elevated card, dense data row and compact admin table; flat outline depth.
 import React, { type ReactNode } from 'react';
 import {
   ScrollView,
@@ -124,8 +122,7 @@ export interface Column<T> {
   width?: number;
 }
 
-// Small in-memory table; suitable for admin lists (tiers, rate config). Large
-// operational lists should use FlashList directly rather than this component.
+// Small in-memory table for admin lists; large lists use FlashList.
 export function DataTable<T>({
   columns,
   data,
@@ -139,8 +136,6 @@ export function DataTable<T>({
 }) {
   const { colors } = useTheme();
   return (
-    // Horizontal scroll keeps wide admin tables usable on phones instead of
-    // squashing/overlapping fixed-width columns.
     <ScrollView horizontal contentContainerStyle={styles.tableScroll}>
       <View
         testID={testID}

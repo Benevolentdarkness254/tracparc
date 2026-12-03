@@ -1,15 +1,8 @@
-// Register parcel — DIRECT API write (the server creates the parcel AND its
-// first registered custody event atomically). Unlike custody updates, this is
-// not queued in the outbox: there is no parcel id to address until the server
-// responds. On success we cache code→id so later offline events work.
-//
-// The form is role-shaped. Depot staff register FOR a sender, so they type
-// both parties and may confirm the price/payment at the counter. A customer
-// is the sender: their identity comes from the session/profile, the SACCO is
-// chosen from their memberships (or the public directory for a first parcel),
-// and the SACCO prices the parcel and takes payment at the counter. A customer
-// never types their own identity, an internal route id, a charge, or a
-// payment confirmation.
+// Register parcel — direct API write: the server creates the parcel and its
+// first custody event atomically, so nothing is queued (no parcel id to address
+// until it responds). The form is role-shaped: depot staff register for a
+// sender; a customer is the sender and never types their own identity, an
+// internal route id, a charge, or a payment confirmation.
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -56,8 +49,8 @@ export default function RegisterParcel() {
   const [senderPhone, setSenderPhone] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
-  // Booking block (depot handler / ops): the state machine requires
-  // price_confirmed before payment_confirmed, so the checkbox implies both.
+  // The state machine requires price_confirmed before payment_confirmed, so the
+  // checkbox implies both.
   const [sizeClass, setSizeClass] = useState<string | null>(null);
   const [charge, setCharge] = useState('');
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
@@ -70,9 +63,7 @@ export default function RegisterParcel() {
     { value: 'large', label: 'Large' },
   ];
 
-  // A customer picks the SACCO the parcel is filed under. Their memberships
-  // come first; the public directory covers a first parcel with a new SACCO,
-  // which writeSacco joins automatically (D18).
+  // Memberships first, then the public directory, which auto-joins a new SACCO (D18).
   const membershipsQuery = useQuery({
     queryKey: ['my-memberships'],
     queryFn: getMyMemberships,
@@ -105,8 +96,7 @@ export default function RegisterParcel() {
   const effectiveSaccoId =
     saccoId ?? (saccoOptions.length === 1 ? saccoOptions[0]?.value ?? null : null);
 
-  // Staff read the tenant mirror. A customer names the SACCO, and the server
-  // exposes only the route picker for that SACCO (D17/D18).
+  // Staff read the tenant mirror; a customer sees only the chosen SACCO's routes.
   const routesQuery = useQuery({
     queryKey: [
       'registry-routes-register',
@@ -121,8 +111,7 @@ export default function RegisterParcel() {
     value: r.id ?? '',
     label: [r.origin, r.destination].filter(Boolean).join(' → ') || r.name || `Route ${r.id}`,
   }));
-  // A customer thinks in destinations, not internal route ids. When two
-  // routes serve the same destination the origin disambiguates them.
+  // Customers think in destinations; the origin disambiguates duplicates.
   const destinationCounts = routeRows.reduce<Record<string, number>>((counts, r) => {
     const destination = r.destination || r.name || '';
     counts[destination] = (counts[destination] ?? 0) + 1;
@@ -139,8 +128,7 @@ export default function RegisterParcel() {
     };
   });
 
-  // A route value may come from a picker option (id) or the staff-only manual
-  // fallback. A customer never types an internal route id.
+  // Staff-only manual fallback; a customer never types an internal route id.
   const effectiveRouteId = routeId ?? (isCustomer ? '' : manualRouteId.trim());
   const numericRoute = Number(effectiveRouteId);
   const senderNameValue = isCustomer ? (profile.data?.name ?? '').trim() : senderName.trim();
@@ -179,8 +167,7 @@ export default function RegisterParcel() {
       });
       rememberParcel(created.id, created.code);
       if (!isCustomer && paymentConfirmed && sizeClass) {
-        // Queue both events through the offline outbox (the parcel id is now
-        // cached), then flush immediately — auto-sync retries on reconnect.
+        // The parcel id is cached now: queue both events offline, then flush.
         await captureCustody({
           parcelCode: created.code,
           eventType: 'price_confirmed',
@@ -201,9 +188,8 @@ export default function RegisterParcel() {
     }
   }
 
-  // A vehicle crew member drives a route: they take custody of parcels that
-  // depot staff registered, they never create one (ANCHOR §8). The server
-  // refuses the write too — the screen refuses it first, with a reason.
+  // A crew member takes custody, never creates a parcel (ANCHOR §8) — the server
+  // refuses it too; the screen refuses first, with a reason.
   if (role === 'vehicle_crew') {
     return (
       <Screen title="Register parcel" onBack={() => router.back()} testID="register-screen">
@@ -259,8 +245,7 @@ export default function RegisterParcel() {
               options={saccoOptions}
               onSelect={(value) => {
                 setSaccoId(value);
-                // A route id belongs to the previous SACCO; keeping it would
-                // file the parcel under a route the new SACCO does not own.
+                // The old route belongs to the previous SACCO: drop it.
                 setRouteId(null);
               }}
               placeholder="Choose a SACCO…"

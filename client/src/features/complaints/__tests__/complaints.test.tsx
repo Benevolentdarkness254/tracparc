@@ -1,11 +1,5 @@
-// Complaints tests (RNTL + jest.mock endpoints, NO MSW).
-// Clone of the read-screen pattern: flash-list is flattened to a View because it
-// relies on native layout measurement, every fireEvent is awaited (RNTL v14 +
-// React 19), and queries come from the render result.
-//
-// The tab has three audiences behind one route: the customer list, the ops
-// queue, and the depot handler's assigned queue — so the role decides which
-// read path (my vs staff endpoint) and which actions the screen may offer.
+// Complaints tests: the three audiences behind one tab — customer list, ops
+// queue, depot handler's assigned queue — each with its own read path.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import ComplaintsScreen from '../../../../app/(app)/complaints/index';
@@ -48,8 +42,7 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The detail screen selects identity.role via the zustand hook; emulate that
-// selector the same way the registry test does.
+// The detail screen selects identity.role via the zustand hook.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
 const mockedGetMyComplaints = endpoints.getMyComplaints as jest.Mock;
@@ -111,8 +104,6 @@ beforeEach(() => {
 });
 
 it('renders the ticket list rows for the customer', async () => {
-  // The list screen is a separate route; this asserts the detail read that the
-  // list taps into, which is the contract the packet calls out.
   const view = await renderWithProviders(<ComplaintDetailScreen />);
   await waitFor(() => expect(view.getByTestId('complaint-detail')).toBeTruthy());
   expect(view.getByTestId('complaint-status')).toBeTruthy();
@@ -141,7 +132,6 @@ it('shows the ops manager the complaint queue instead of a raise action', async 
   mockRole.current = 'parcel_ops_manager';
   const view = await renderWithProviders(<ComplaintsScreen />);
   await waitFor(() => expect(view.getByTestId('complaint-queue')).toBeTruthy());
-  // The ops manager overviews and delegates — they never raise a ticket.
   expect(view.queryByTestId('complaints-new')).toBeNull();
   expect(mockedGetComplaints).toHaveBeenCalled();
 });
@@ -150,19 +140,14 @@ it('shows the depot handler the assigned complaint queue', async () => {
   mockRole.current = 'depot_handler';
   const view = await renderWithProviders(<ComplaintsScreen />);
   await waitFor(() => expect(view.getByTestId('complaint-queue')).toBeTruthy());
-  // The depot handler works delegated tickets — not the customer's own list,
-  // and never a raise action.
   expect(view.queryByTestId('complaints')).toBeNull();
   expect(view.queryByTestId('complaints-new')).toBeNull();
   expect(view.getByTestId('complaint-queue-list')).toBeTruthy();
-  // The queue names the customer behind every ticket: the handler resolves it
-  // locally, so knowing who to call is part of the row.
   expect(view.getByTestId('complaint-row-1-raised-by')).toBeTruthy();
   expect(view.getByText(/Grace Wanjiru/)).toBeTruthy();
 });
 
 it('gates the workflow actions by role and ticket status', async () => {
-  // A sender never sees the staff actions, and the customer read path is used.
   const sender = await renderWithProviders(<ComplaintDetailScreen />);
   await waitFor(() => expect(sender.getByTestId('complaint-detail')).toBeTruthy());
   expect(sender.queryByTestId('complaint-action-assign')).toBeNull();
@@ -179,17 +164,14 @@ it('gates the workflow actions by role and ticket status', async () => {
   await waitFor(() => expect(ops.getByTestId('complaint-action-assign')).toBeTruthy());
   expect(mockedGetComplaint).toHaveBeenCalled();
   // The workflow is forward-only: an open ticket cannot be responded to or
-  // closed yet, so those actions stay hidden.
+  // closed yet.
   expect(ops.queryByTestId('complaint-action-respond')).toBeNull();
   expect(ops.queryByTestId('complaint-action-close')).toBeNull();
-  // Staff get the customer contact and the parcel they can open.
   expect(ops.getByTestId('complaint-raised-by-phone')).toBeTruthy();
   expect(ops.getByTestId('complaint-open-parcel')).toBeTruthy();
 });
 
 it('gives the depot handler the customer contact and the parcel context', async () => {
-  // The handler resolves the ticket locally: they need to reach the customer
-  // and to read the parcel's custody trail before answering.
   mockRole.current = 'depot_handler';
   mockedGetComplaint.mockResolvedValue(assignedTicket);
   const view = await renderWithProviders(<ComplaintDetailScreen />);

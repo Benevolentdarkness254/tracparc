@@ -1,13 +1,9 @@
-// Role labels — the human name of a role, in one place.
-//
-// The greeting hero, the account screen and the support report all show who
-// the user is. A role is an identifier in the API and a trade in the product,
-// so the wording lives here rather than being repeated per screen.
+// Human names for roles in one place: the greeting hero, account screen and support
+// report all show them, and a role is an API identifier while a label is a trade name.
 
 export const ROLE_LABELS: Record<string, string> = {
   customer: 'Customer',
-  // Legacy pre-D17 claims: one person sends and receives, so both read as
-  // "Customer" — the sender/recipient distinction is per parcel, not per user.
+  // Legacy pre-D17 claims: sender/recipient are per parcel, so both read "Customer".
   sender: 'Customer',
   recipient: 'Customer',
   depot_handler: 'Depot handler',

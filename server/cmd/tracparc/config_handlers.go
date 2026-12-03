@@ -1,9 +1,7 @@
 package main
 
-// Reference-data sourcing endpoints (ANCHOR §13 module ii, D1–D2). These make
-// the SACCO registry fixtures consumable: an ops/tech-admin triggers a pull or
-// file import, and staff/client read the active mirror through pickers. All
-// domain logic lives in internal/configsource — this file only adapts HTTP.
+// Reference-data sourcing endpoints (ANCHOR §13 ii, D1–D2): the HTTP adapter
+// over internal/configsource.
 
 import (
 	"errors"
@@ -19,18 +17,14 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// configRole reports whether the caller may administer reference data. Tech
-// admins own integration; ops managers own rates/config (ANCHOR §8). Both may
-// trigger imports; nobody outside these roles may.
+// configRole reports whether the caller may administer reference data (ANCHOR §8).
 func configRole(c *gin.Context) bool {
 	id := identityOf(c)
 	return id.Role == "tech_admin" || id.Role == "parcel_ops_manager"
 }
 
-// manualKey mirrors configsource's natural-key dedupe rules for the write
-// path. The NUL separator cannot occur in reference data, so composite keys
-// stay unambiguous; trimming/canonicalising makes "kda123a" the same vehicle
-// as "KDA 123A" and "nairobi" the same depot as "Nairobi".
+// manualKey mirrors configsource's natural-key dedupe for the write path; the
+// NUL separator keeps composite keys unambiguous.
 func manualKey(d configsource.Domain, row configsource.Row) string {
 	switch d {
 	case configsource.Rates:
@@ -47,8 +41,8 @@ func manualKey(d configsource.Domain, row configsource.Row) string {
 	return ""
 }
 
-// adapterFor builds the source adapter named by the ?source= query. Returns
-// (adapter, fileName, ok) — ok is false for an unknown or unconfigured source.
+// adapterFor builds the adapter named by ?source=; ok is false when the source
+// is unknown or unconfigured.
 func adapterFor(cfg config.Config, source string, d configsource.Domain) (configsource.SourceAdapter, string, bool) {
 	switch source {
 	case "api":
@@ -69,9 +63,8 @@ func adapterFor(cfg config.Config, source string, d configsource.Domain) (config
 	return nil, "", false
 }
 
-// postImport handles POST /v1/admin/import/:domain?source=api|file&dry_run=1.
-// A dry run and any conflict write a report but change no config rows; a clean
-// apply inserts/updates rows in ONE tenant-scoped transaction (configsource.Run).
+// postImport runs an import through one pipeline; a dry run or any conflict
+// writes a report but changes no config rows.
 func postImport(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !configRole(c) {
@@ -97,9 +90,7 @@ func postImport(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 
 		out, err := configsource.Run(c.Request.Context(), pool, id.SACCOID, id.UserID, d, adapter, dryRun, fileName)
 		if err != nil {
-			// A rejected import is the operator's input fault, not a server
-			// fault — surface the validation reason (bad row, duplicate key,
-			// incomplete rate grid) as 400 so they can fix the source file.
+			// A rejected import is the operator's input fault: surface the reason as 400.
 			var ve *configsource.ValidationError
 			if errors.As(err, &ve) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": ve.Msg})
@@ -112,8 +103,7 @@ func postImport(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 	}
 }
 
-// getConfigState handles GET /v1/config/state — per-domain source mode and
-// staleness for the client's source badges and warning banners.
+// getConfigState reports per-domain source mode and staleness.
 func getConfigState(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -131,8 +121,7 @@ func getConfigState(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getConfigDomain handles GET /v1/config/:domain — the active mirror for a
-// domain, used by pickers and registry admin screens.
+// getConfigDomain reads a domain's active mirror for pickers and admin screens.
 func getConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		d := configsource.Domain(c.Param("domain"))
@@ -155,13 +144,8 @@ func getConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// putConfigDomain handles PUT /v1/config/:domain — manual reference-data entry
-// by an ops manager (ANCHOR D1: each domain's source mode includes manual
-// entry; the SACCO integration is read-only, so correcting a rate or a route
-// must never write back to the SACCO system). Manual rows pass through the
-// SAME validation gates as an API pull or CSV import, and the whole batch is
-// written in ONE tenant-scoped transaction: a partially applied rate grid or
-// half-edited route would leave dispatch reading inconsistent reference data.
+// putConfigDomain is manual entry (D1), read-only towards the SACCO system. The
+// whole batch is validated and written in one tenant transaction.
 func putConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !configRole(c) {
@@ -185,9 +169,8 @@ func putConfigDomain(pool *db.Pool) gin.HandlerFunc {
 			return
 		}
 
-		// Validate the WHOLE batch before opening the write transaction. An
-		// invalid fee, a missing size class, or an incomplete destination x
-		// size rate grid must change nothing at all (D1).
+		// Validate the whole batch first: an invalid fee or an incomplete rate grid
+		// must change nothing (D1).
 		if err := configsource.ValidateAll(d, req.Rows); err != nil {
 			var ve *configsource.ValidationError
 			if errors.As(err, &ve) {
@@ -200,9 +183,8 @@ func putConfigDomain(pool *db.Pool) gin.HandlerFunc {
 
 		id := identityOf(c)
 		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
-			// Learn which natural keys are already active so an edit updates
-			// the existing row and a genuinely new key is inserted. Nothing
-			// is ever retired or deleted by manual entry (D2).
+			// Update an existing natural key, insert a new one; nothing is retired or
+			// deleted by manual entry (D2).
 			active, err := configsource.ListActive(c.Request.Context(), tx, d)
 			if err != nil {
 				return err
@@ -218,10 +200,8 @@ func putConfigDomain(pool *db.Pool) gin.HandlerFunc {
 					return err
 				}
 			}
-			// The Registry screen's data source is getConfigState (domain_config),
-			// not the per-domain row tables: without this row the screen reads an
-			// empty domain list and shows "No domains" right after a manual entry.
-			// mode=manual is accurate — only the manual PUT path writes rows this way.
+			// The Registry screen reads domain_config, not the row tables; without this
+			// row it shows "No domains" right after a manual entry.
 			_, err = tx.Exec(c.Request.Context(),
 				`INSERT INTO domain_config (sacco_id, domain, mode, last_import_at, updated_at)
 				 VALUES ($1, $2, 'manual', now(), now())
@@ -238,12 +218,8 @@ func putConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// retireConfigDomain handles POST /v1/config/:domain/retire — the "D" of
-// manual reference-data CRUD. D2 forbids DELETE (custody events and crew
-// membership point at these ids), so removal is retired_at = now(): every read
-// path already filters retired rows, so the row leaves pickers while the
-// history it anchors stays intact. D8 makes this safe to retry — retiring an
-// already-retired key is a no-op, not a second, deeper removal.
+// retireConfigDomain sets retired_at (D2 forbids DELETE) and is safe to retry
+// (D8).
 func retireConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !configRole(c) {
@@ -269,13 +245,8 @@ func retireConfigDomain(pool *db.Pool) gin.HandlerFunc {
 
 		id := identityOf(c)
 		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
-			// D1: a rate is a complete destination x size grid. Retiring one
-			// cell would leave dispatch unable to quote that destination, so
-			// re-run the same completeness gate against the grid that would
-			// REMAIN after the retire. This sits inside the write transaction
-			// so the decision sees exactly the active rows being removed, and
-			// an empty remainder (retire every rate) is fine. A ValidationError
-			// rolls the tx back and becomes a 400 below — no partial apply.
+			// A rate grid must stay complete (D1): re-validate the rows that would
+			// remain after this retire.
 			if d == configsource.Rates {
 				active, err := configsource.ListActive(c.Request.Context(), tx, d)
 				if err != nil {
@@ -311,17 +282,8 @@ func retireConfigDomain(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getRegistryDomain is a friendly read alias (GET /v1/routes, /v1/vehicles,
-// /v1/depots, /v1/staff) bound to one domain. It serves the same active-only
-// mirror as /config/:domain so client pickers never see retired rows. Unlike
-// the generic path it is not admin-gated: every authenticated role may read
-// reference data (needed by depot handlers and crew on their devices).
-// getRoutes serves the route picker. Staff read their own tenant's mirror.
-// A network customer (D17) has no tenant claim, so they name the SACCO and
-// may read it when they belong to it OR when that SACCO accepts public
-// customer signup — the same condition that lets a first parcel create the
-// belonging automatically (D18). Other registry domains stay tenant-only:
-// customers must not read vehicle, crew or staff mirrors.
+// getRoutes serves the route picker. Staff read their own tenant; a customer
+// names the SACCO and may read it when they belong or it accepts signup (D18).
 func getRoutes(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -349,8 +311,7 @@ func getRoutes(pool *db.Pool) gin.HandlerFunc {
 			}
 		}
 		if !allowed {
-			// A customer may register their first parcel with a public SACCO
-			// before the belonging exists; writeSacco creates it.
+			// writeSacco creates the belonging for a first parcel (D18).
 			err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
 				return tx.QueryRow(c.Request.Context(), `
 					SELECT EXISTS (
@@ -399,8 +360,7 @@ func getRegistryDomain(pool *db.Pool, d configsource.Domain) gin.HandlerFunc {
 	}
 }
 
-// getConflicts handles GET /v1/config/conflicts — the review queue. Returns
-// the unresolved conflicts from the most recent conflict report per domain.
+// getConflicts returns unresolved conflicts from the latest report per domain.
 func getConflicts(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -433,8 +393,7 @@ func getConflicts(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getImportReports handles GET /v1/admin/import/reports — the append-only
-// audit log (SHA-256 digests, counts, outcomes) for the import history UI.
+// getImportReports returns the append-only import audit log.
 func getImportReports(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !configRole(c) {

@@ -1,10 +1,5 @@
-// Sign-in step 2: verify the one-time code sent to the phone from the login
-// screen. The code is reduced to digits and capped at 6 as the user types, so
-// a pasted "+254…" or a stray space can never reach the API.
-//
-// verifyOtp() stores the token pair and hydrates the identity store. First-time
-// users (no password yet) are routed to /set-password; everyone else is handled
-// by the root layout gate, which redirects on status === 'authenticated'.
+// Sign-in step 2: the one-time code, reduced to digits and capped at 6. First-time
+// users go to /set-password; everyone else is routed by the root layout gate.
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -26,8 +21,7 @@ export default function VerifyOtp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Digits only, capped: the server rejects anything that is not exactly 6
-  // digits, and silently dropping the extra characters is kinder than an error.
+  // Digits only, capped at 6: the server accepts nothing else.
   function onChange(value: string) {
     setCode(value.replace(/\D/g, '').slice(0, CODE_LENGTH));
   }
@@ -41,9 +35,8 @@ export default function VerifyOtp() {
     setError(null);
     try {
       await verifyOtp(phone, code);
-      // First sign-in lands here before any password exists; route the user
-      // straight into creating one. Failure to read credentials must not block
-      // sign-in — the root gate still redirects.
+      // First sign-in has no password yet: create one. A credential-read failure
+      // must not block sign-in — the root gate still redirects.
       try {
         const creds = await getMyCredentials();
         if (!creds.password_set) {
@@ -51,7 +44,6 @@ export default function VerifyOtp() {
           return;
         }
       } catch {
-        // fall through: gate redirect handles routing
       }
     } catch (err) {
       setError(apiErrorMessage(err));

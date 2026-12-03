@@ -1,7 +1,4 @@
-// Auth flow test — the "sign in with a code instead" path. Verifies phone
-// validation and that a valid phone requests an OTP then navigates to the
-// verify step with the phone as a param. (Everyday sign-in is password-first,
-// so the code path is the link, not the primary submit.)
+// Login test: the code-instead path — phone normalisation to E.164 and OTP request.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import LoginScreen from '../../../../app/(auth)/login';

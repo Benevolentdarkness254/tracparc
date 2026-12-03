@@ -1,7 +1,5 @@
-// Packet S14 — append-only import history. Each row is a server-side audit
-// record (domain, source, outcome, file metadata, digest, counts, timestamp);
-// this screen never edits or deletes a row. File metadata is shown only — CSV
-// upload belongs on the web desk, not here.
+// Append-only import history: each row is a server-side audit record, never
+// edited or deleted here.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -53,8 +51,7 @@ export default function RegistryHistoryScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { data, isLoading, isError, refetch } = useImportReports();
-  // Newest first — the API returns a bounded page, but sort defensively so the
-  // ordering guarantee does not depend on the server's row order.
+  // Newest first, sorted defensively so ordering does not depend on the server.
   const rows = data
     ? [...data].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
     : [];

@@ -1,7 +1,5 @@
-// Customer registration is not the depot counter form: the sender is the
-// signed-in customer, the SACCO is chosen from their memberships/public
-// directory, and the SACCO prices the parcel at the counter. The staff-only
-// sender, size, charge and payment fields must not appear.
+// Customer registration is not the depot counter: the sender is the signed-in
+// customer, the SACCO prices it, and the staff-only pricing fields must not appear.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import RegisterParcelScreen from '../../../../app/(app)/parcels/register';
@@ -51,9 +49,8 @@ const mockedGetMyMemberships = getMyMemberships as jest.Mock;
 const mockedListPublicSaccos = listPublicSaccos as jest.Mock;
 const mockUseAuthStore = useAuthStore as unknown as jest.Mock;
 
-// Expo UI's native adapter exposes onButtonPress and react-native-paper's
-// web Menu.Item exposes onClick; RNTL's fireEvent.press does not reach
-// either. Fall back to fireEvent for ordinary RN controls.
+// Expo UI exposes onButtonPress and Paper's web Menu.Item exposes onClick;
+// RNTL's fireEvent.press reaches neither, so fall back to fireEvent.
 async function pressControl(view: { getByTestId: (id: string) => any }, testID: string) {
   const element = view.getByTestId(testID);
   if (typeof element?.props?.onButtonPress === 'function') {

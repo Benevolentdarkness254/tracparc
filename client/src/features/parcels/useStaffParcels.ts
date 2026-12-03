@@ -1,11 +1,5 @@
-// Staff parcel lists — the depot counter queue and the crew's on-board load.
-//
-// Both lists cache each parcel's numeric id (code→id) so custody capture can
-// address a parcel offline: the crew reads a code off a label, the depot
-// handler types one in, and the outbox needs the id before it can queue an
-// event. The server decides what each role may see — the client never widens a
-// list (ANCHOR §8: a crew member works their vehicle, a depot handler works
-// the counter).
+// Staff parcel lists; both cache code→id so the outbox can queue a capture
+// offline. The server decides what each role sees; the client never widens it.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 import { rememberParcel } from '../../lib/custody/capture';

@@ -1,7 +1,5 @@
-// Session identity store. Mirrors the JWT claims the server signs (sub/sacco/
-// role) so role-gated navigation and data scoping work offline. The tokenStore
-// remains the source of truth for the actual token bytes; this store is derived
-// state and is cleared whenever the session is cleared.
+// Session identity derived from the JWT claims the server signs (sub/sacco/role/scope), so
+// role-gated navigation and scoping work offline. tokenStore owns the token bytes.
 import { create } from 'zustand';
 import { decodeAccessClaims, type AccessClaims } from './decodeToken';
 import { tokenStore } from './tokenStore';
@@ -11,9 +9,8 @@ export interface Identity {
   userId: string;
   saccoId: string;
   role: string;
-  // Which world the session acts in (D17): 'tenant' (SACCO staff),
-  // 'network' (customer, records span their SACCOs) or 'platform' (TracPrac
-  // staff). Screens branch on it to know whether saccoId is a real tenant.
+  // Which world the session acts in (D17): 'tenant', 'network' or 'platform'. Screens branch
+  // on it to know whether saccoId is a real tenant.
   scope: string;
 }
 
@@ -47,9 +44,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   clear: async () => {
-    // The query cache belongs to the session that filled it. Draining it here
-    // is what stops the next account signing in on this device from seeing the
-    // rows this one loaded (name, parcels, tickets) until they refetch.
+    // The query cache belongs to the session that filled it; draining it stops the
+    // next account on this device from seeing the previous user's rows until refetch.
     queryClient.clear();
     await tokenStore.clearAll();
     set({ identity: null, claims: null, status: 'idle' });

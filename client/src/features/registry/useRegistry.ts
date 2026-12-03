@@ -1,7 +1,5 @@
-// Packet S14 — registry administration read hooks. Same read-heavy shape as the
-// other feature hooks: TanStack Query for server state, no custody/outbox
-// involvement. Config rows are retired, never deleted, so these hooks only
-// observe state; the import form's write path is a mutation local to its screen.
+// Registry administration reads; config rows are retired via retired_at, never
+// deleted, so these hooks only observe.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 

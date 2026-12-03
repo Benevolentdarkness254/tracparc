@@ -1,5 +1,4 @@
-// Outbox screen data — reads the LOCAL SQLite queue directly (never via the
-// API). This is the device's offline evidence ledger: pending = will sync,
+// Reads the LOCAL SQLite queue directly, never the API: pending = will sync,
 // sent = acknowledged, parked = rejected by the server with a reason.
 import { useCallback, useEffect, useState } from 'react';
 import { openAppDatabase } from '../../lib/db/adapter';
@@ -24,7 +23,7 @@ export function useOutbox() {
       const count = (s: OutboxStatus) => rows.filter((r) => r.status === s).length;
       setData({ pending: count('pending'), sent: count('sent'), parked: count('parked'), rows });
     } catch {
-      // Local DB unavailable (e.g. web test env) — keep last known empty state.
+      // Local DB unavailable (e.g. web test env); keep the empty state.
     }
   }, []);
 

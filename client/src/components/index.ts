@@ -1,6 +1,4 @@
-// Shared UI primitives. Components read colors from useTheme() (resolved theme),
-// never from static palettes — dark mode depends on it. Geometry/type tokens may
-// be imported statically from ../theme/tokens.
+// Shared UI primitives; components read colours from useTheme() so dark mode works.
 export { Screen, AppBar } from './Screen';
 export { PrimaryButton, SecondaryButton, DangerButton } from './Buttons';
 export { StatusChip, OutboxBadge } from './Chips';

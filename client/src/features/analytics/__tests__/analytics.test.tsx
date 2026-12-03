@@ -1,5 +1,4 @@
-// Packet S12 test — read-screen pattern (jest.mock endpoints + RNTL), NO MSW.
-// Clone of rates-screen.test.tsx / loyalty-screen.test.tsx adapted to analytics.
+// Analytics tests: tiles, breakdowns, service stats and destination volume.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import AnalyticsScreen from '../../../../app/(app)/analytics';
@@ -22,8 +21,7 @@ jest.mock('expo-secure-store', () => ({
 
 const mockedGetAnalytics = endpoints.getAnalytics as jest.Mock;
 
-// Analytics is role-gated; seed the derived identity store so the dashboard
-// renders. The gate itself mirrors the server's ops+observer-only 403.
+// Analytics is role-gated to ops + observer, mirroring the server's 403.
 function signInAs(role: string) {
   useAuthStore.setState({
     identity: { userId: '1', saccoId: '1', role, scope: 'tenant' },
@@ -61,7 +59,6 @@ it('renders the tiles, breakdowns, service stats and destination volume', async 
   const view = await renderWithProviders(<AnalyticsScreen />);
   await waitFor(() => expect(view.getByTestId('analytics-tile-parcels_total')).toBeTruthy());
 
-  // Headline tiles: counts raw, charges as KES, rates as %.
   expect(view.getByTestId('analytics-tile-parcels_total')).toBeTruthy();
   expect(view.getByTestId('analytics-tile-parcels_7d')).toBeTruthy();
   expect(view.getByTestId('analytics-tile-charges_7d_kes')).toBeTruthy();
@@ -71,18 +68,15 @@ it('renders the tiles, breakdowns, service stats and destination volume', async 
   expect(view.getByText('KES 12500')).toBeTruthy();
   expect(view.getByText('80%')).toBeTruthy();
 
-  // Breakdown tables (record maps).
   expect(view.getByTestId('analytics-breakdown-complaints_by_status')).toBeTruthy();
   expect(view.getByTestId('analytics-breakdown-complaints_by_issue')).toBeTruthy();
   expect(view.getByTestId('analytics-breakdown-tier_distribution')).toBeTruthy();
 
-  // Scalar rows.
   expect(view.getByTestId('analytics-stat-avg_resolution_hours')).toBeTruthy();
   expect(view.getByTestId('analytics-stat-repeat_customer_rate')).toBeTruthy();
   expect(view.getByText('18.5 hours')).toBeTruthy();
   expect(view.getByText('40%')).toBeTruthy();
 
-  // Volume list.
   expect(view.getByTestId('analytics-volume')).toBeTruthy();
   expect(view.getByText('Kigali')).toBeTruthy();
   expect(view.getByText('40')).toBeTruthy();

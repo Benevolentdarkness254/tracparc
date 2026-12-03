@@ -1,17 +1,8 @@
 package main
 
-// Public customer onboarding (D18).
-//
-// A customer is the one role nobody authorises: the person proves the phone
-// is theirs with an OTP and joins the SACCO themselves. This file is the
-// HTTP adapter around three SECURITY DEFINER doors from migration 000014:
-//
-//   public_saccos()/public_sacco() — the anonymous directory projection;
-//   signup_customer()             — create the identity + customer belonging;
-//   join_sacco()                  — add a belonging for an existing customer.
-//
-// Staff onboarding is NOT here: a SACCO role is operational authority, and
-// authority is never self-served (D19, migration 000015).
+// Public customer onboarding (D18): the HTTP adapter around the SECURITY
+// DEFINER doors from migration 000014. Staff authority is never self-served
+// (D19).
 
 import (
 	"context"
@@ -29,13 +20,10 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// kenyanPhone mirrors the reference-data validator. Public onboarding is
-// Kenya-first (the proposal's pilot), and the OTP delivery address must be a
-// number the SMS gateway can reach.
+// kenyanPhone is Kenya-first (the pilot), and the OTP must reach a real number.
 var kenyanPhone = regexp.MustCompile(`^\+254[17][0-9]{8}$`)
 
-// publicSaccoRow is what a SACCO publishes to the anonymous directory. Five
-// fields plus the signup switch — no id list, no staff, no rates.
+// publicSaccoRow is what a SACCO publishes to the anonymous directory.
 type publicSaccoRow struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -45,8 +33,7 @@ type publicSaccoRow struct {
 	PublicSignup bool   `json:"public_signup"`
 }
 
-// listPublicSaccos is the joinable-SACCO directory: the first screen of the
-// public flow, reachable without a session.
+// listPublicSaccos is the joinable-SACCO directory, reachable without a session.
 func listPublicSaccos(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		out := make([]publicSaccoRow, 0, 8)
@@ -76,9 +63,8 @@ func listPublicSaccos(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// getPublicSacco resolves one SACCO by its public slug. A slug is the
-// addressable identity of the profile — never a sequential id, so a SACCO
-// cannot be enumerated by counting.
+// getPublicSacco resolves one SACCO by slug; a slug cannot be enumerated by
+// counting.
 func getPublicSacco(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
@@ -101,14 +87,7 @@ func getPublicSacco(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// joinSacco adds a belonging for an already signed-in CUSTOMER. It exists
-// for the "join another SACCO" action in the app; the first belonging is
-// normally created by signing up or by the first parcel (writeSacco).
-//
-// Only a network session may call it: a tenant token is locked to one SACCO,
-// and adding a second belonging behind its back would be invisible to that
-// session until it signs in again. A staff member who wants to be a customer
-// somewhere else can sign in as a customer with the same phone.
+// joinSacco adds a belonging for a signed-in customer; network sessions only.
 func joinSacco(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		SACCOID int64 `json:"sacco_id" binding:"required"`
@@ -144,14 +123,9 @@ func joinSacco(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// signupVerify spends a signup OTP, creates the person and their customer
-// belonging, and mints the session in one transaction.
-//
-// The order matters: the code is consumed BEFORE the membership write, so a
-// concurrent verify cannot create two accounts from one proof. A domain
-// refusal (closed SACCO, retired identity) is checked before the code is
-// consumed where possible — asking for a new code because the SACCO was
-// closed would be a poor first impression.
+// signupVerify spends a signup OTP, creates the person and customer belonging,
+// and mints the session in one transaction. The code is consumed before the
+// membership write so a concurrent verify cannot create two accounts.
 func signupVerify(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
@@ -193,9 +167,8 @@ func signupVerify(pool *db.Pool) gin.HandlerFunc {
 		var created bool
 
 		err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
-			// The SACCO gate runs first so a valid code is not burned on a
-			// profile that cannot accept it. public_saccos() is the
-			// anonymous projection, readable before any tenant exists.
+			// The SACCO gate runs first so a valid code is not burned on a profile that
+			// cannot accept it.
 			var public bool
 			err := tx.QueryRow(c.Request.Context(),
 				`SELECT public_signup FROM public_saccos() WHERE id = $1`, req.SACCOID).
@@ -218,7 +191,7 @@ func signupVerify(pool *db.Pool) gin.HandlerFunc {
 			}
 			if !ok {
 				outcome = outInvalidCode
-				return nil // commit: the failed attempt must persist
+				return nil // the failed attempt must persist
 			}
 
 			var signupUserID int64
@@ -246,9 +219,8 @@ func signupVerify(pool *db.Pool) gin.HandlerFunc {
 				return err
 			}
 
-			// The door answers the membership role; the session's DEFAULT
-			// workspace is still login_identity's decision (a staff member
-			// who signs up as a customer keeps their working session).
+			// The door answers the membership role; the DEFAULT workspace is still
+			// login_identity's decision.
 			var userID int64
 			var loginSacco int64
 			var loginRole, loginScope string
@@ -310,7 +282,6 @@ func signupVerify(pool *db.Pool) gin.HandlerFunc {
 }
 
 // respondOnboardingError maps the doors' PostgreSQL domain errors to HTTP.
-// The door is the authority; the handler only translates.
 func respondOnboardingError(c *gin.Context, err error) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -326,10 +297,7 @@ func respondOnboardingError(c *gin.Context, err error) {
 	respondError(c, err, "onboarding")
 }
 
-// joinSaccoTx is the caller for the automatic 'transaction' belonging: a
-// first parcel to a SACCO the customer does not yet belong to creates the
-// relationship. It is called from writeSacco, inside no tenant transaction
-// (the door is SECURITY DEFINER and proves the SACCO is public).
+// joinSaccoTx creates the automatic 'transaction' belonging for a first parcel.
 func joinSaccoTx(ctx context.Context, pool *db.Pool, userID, saccoID int64, source string) (bool, error) {
 	var created bool
 	err := db.InTx(ctx, pool, func(tx db.Tx) error {

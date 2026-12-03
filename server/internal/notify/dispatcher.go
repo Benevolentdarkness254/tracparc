@@ -1,7 +1,5 @@
-// Package notify delivers the notification outbox. It runs OUTSIDE the
-// request path and outside the custody transaction — a failure here delays
-// messages and nothing else (the proposal's reverse dependency: a down SMS
-// gateway must never affect the custody record).
+// Package notify delivers the notification outbox outside the request path and
+// outside the custody transaction — a down gateway delays messages and nothing else.
 package notify
 
 import (
@@ -13,8 +11,7 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// Sender delivers one message. The pilot binds this to an SMS gateway
-// (Africa's Talking / Twilio — open item); the dev build logs.
+// Sender delivers one message; the dev build logs, the pilot binds an SMS gateway.
 type Sender interface {
 	Send(ctx context.Context, channel, recipient, body string) error
 }
@@ -29,8 +26,7 @@ func (LogSender) Send(_ context.Context, channel, recipient, body string) error 
 
 const batch = 50
 
-// Run drains the outbox every tick until ctx is cancelled. Call it with the
-// process's signal context (main already has one) and it stops cleanly.
+// Run drains the outbox every tick until ctx is cancelled.
 func Run(ctx context.Context, p *db.Pool, s Sender, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -46,15 +42,9 @@ func Run(ctx context.Context, p *db.Pool, s Sender, every time.Duration) {
 	}
 }
 
-// drainOnce claims a batch and sends it. Backoff is in the WHERE clause:
-// a row is retried after attempts*30 seconds, so the queue breathes instead
-// of hammering a dead gateway. FOR UPDATE ... SKIP LOCKED lets several
-// workers share the queue without claiming the same row twice.
-//
-// The pool here is the MAINTENANCE role's (tracparc_owner): the worker must
-// see every tenant's pending rows, and an app_tenant() policy has no answer
-// for "all tenants". Cross-tenant work belongs to the maintenance role,
-// never the request path — the same tradeoff as SACCO creation (§1.6).
+// drainOnce claims a batch and sends it. Backoff lives in the WHERE clause
+// (attempts*30s) and FOR UPDATE ... SKIP LOCKED lets workers share the queue.
+// The pool is the MAINTENANCE role's: cross-tenant work never uses the request role.
 func drainOnce(ctx context.Context, p *db.Pool, s Sender) error {
 	return db.InTx(ctx, p, func(tx db.Tx) error {
 		rows, err := tx.Query(ctx, `

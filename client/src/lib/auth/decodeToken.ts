@@ -1,21 +1,16 @@
-// Pure-JS base64url decode for JWT claims. Hermes/JSC don't reliably expose
-// atob, and we must not pull a dependency for ~10 lines. Payload claims
-// (sub/sacco/role/scope) are ASCII, so a byte-oriented decode is sufficient.
+// Pure-JS base64url decode for JWT claims (Hermes/JSC lack a reliable atob; ~10 lines don't
+// warrant a dependency). Payload claims are ASCII.
 export interface AccessClaims {
-  sub: string; // user id
-  sacco: string; // sacco id (0 for a customer: their records span SACCOs)
+  sub: string;
+  sacco: string; // 0 for a customer (their records span SACCOs)
   role: string;
-  // scope says which world the session acts in (D17): a SACCO staff role is
-  // locked to one tenant, a customer's records span every SACCO they belong
-  // to, and TracPrac's tech admin serves the whole platform. Older tokens
-  // carry no claim, so scopeForRole fills the default.
+  // scope (D17); older tokens omit it, so scopeForRole fills the default.
   scope: string;
   exp?: number;
   typ?: string;
 }
 
-// Scope defaults. The server signs `scope` explicitly; this mirror keeps the
-// client usable against a token minted before the claim existed.
+// Mirror of the server's scope default, for tokens minted before the claim existed.
 export function scopeForRole(role: string): string {
   if (role === 'customer') return 'network';
   if (role === 'tech_admin') return 'platform';
@@ -34,11 +29,7 @@ function base64UrlDecode(input: string): string {
     const n1 = B64.indexOf(padded[i + 1] ?? '');
     const n2 = B64.indexOf(padded[i + 2] ?? '');
     const n3 = B64.indexOf(padded[i + 3] ?? '');
-    // A padding '=' (or a missing slot) maps to -1. Using -1 directly in the
-    // bit math sets every high bit (e.g. -1 << 6 fills bits 6+), corrupting
-    // the FIRST decoded byte too and leaving a trailing 0xFF. Normalize to 0
-    // for the arithmetic, but remember the originals to know how many bytes
-    // this group actually carries.
+    // Padding maps to -1; using it in the bit math corrupts the first byte, so normalize to 0.
     const c0 = n0 < 0 ? 0 : n0;
     const c1 = n1 < 0 ? 0 : n1;
     const c2 = n2 < 0 ? 0 : n2;
@@ -79,7 +70,6 @@ export function decodeAccessClaims(token: string): AccessClaims | null {
   }
 }
 
-// True when the token is expired (or expires within `skewSeconds`).
 export function isExpired(claims: AccessClaims, skewSeconds = 30): boolean {
   if (claims.exp === undefined) return false;
   return Date.now() / 1000 + skewSeconds >= claims.exp;

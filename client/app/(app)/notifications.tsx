@@ -1,6 +1,5 @@
-// Packet S08 — Notifications inbox. Contract: GET /v1/my/notifications
-// (api.md §4, route #26). Read-only: alerts are generated server-side from the
-// custody log, so there is no mutation path — only cursor-paginated display.
+// Notifications inbox (read-only): alerts are generated server-side from the
+// custody log, so there is no mutation path.
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -20,8 +19,7 @@ import { useNotifications } from '../../src/features/notifications/useNotificati
 import type { AppNotification } from '../../src/lib/api/endpoints';
 import type { ParcelStatus } from '../../src/theme/tokens';
 
-// Delivery states map to the theme's resolved sync tones (failed reuses the
-// parked / needs-attention color) so dark mode keeps the same semantics.
+// Delivery states reuse the resolved sync tones so dark mode keeps the semantics.
 const deliveryIcon: Record<AppNotification['delivery_status'], string> = {
   sent: 'check-circle',
   pending: 'clock-outline',
@@ -113,7 +111,6 @@ export default function NotificationsScreen() {
       {isLoading ? (
         <LoadingState label="Loading notifications…" testID="inbox-loading" />
       ) : isError || !data ? (
-        // testID="inbox" makes ErrorState derive the required `inbox-retry` testID.
         <ErrorState
           message="Could not load notifications."
           onRetry={() => void refetch()}

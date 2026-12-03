@@ -1,7 +1,5 @@
-// Per-SACCO branding editor for ops managers / tech admins (ANCHOR §17 D9).
-// Sets the tenant's logo URL and brand colours; the client overlays them onto
-// the refined default theme at runtime. "Reset" retires the branding row (D2) —
-// it never deletes — and every surface falls back to the bundled default.
+// Per-SACCO branding editor (ANCHOR §17 D9): logo URL and colours overlay the
+// default theme at runtime. "Reset" retires the row (D2), never deletes it.
 import React, { useState } from 'react';
 import { View, Text, TextInput, Image, StyleSheet } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

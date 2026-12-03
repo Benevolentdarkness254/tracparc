@@ -11,36 +11,24 @@ import (
 
 func jsonUnmarshalStages(s string, out *[]string) error { return json.Unmarshal([]byte(s), out) }
 
-// Validation gates are IDENTICAL for every source (spec §4). A bad row is
-// reported with its 1-based position so the tech admin can fix the file; no
-// partial apply is ever attempted when any row fails.
+// Validation gates are identical for every source; a bad row is reported with
+// its 1-based position, and no partial apply is attempted when any row fails.
 
 var (
 	e164KE  = regexp.MustCompile(`^\+254[17][0-9]{8}$`)
 	plateRe = regexp.MustCompile(`^[A-Z]{2,3}[ -]?[0-9]{3}[A-Z]?$`)
 	sizeRe  = regexp.MustCompile(`^(small|medium|large)$`)
-	// importRoleRe is the set of roles a reference-data source may assign to
-	// a person at a SACCO.
-	//
-	// tech_admin is deliberately absent: TracPrac's own staff serve every
-	// SACCO and are provisioned by the platform, never by a SACCO's roster
-	// file — an importable tech_admin would be a privilege-escalation path
-	// through a CSV (D17).
-	//
-	// sender and recipient are absent too: they are per-parcel DERIVED
-	// labels, not roles a person holds (D17).
+	// importRoleRe is the set of roles a source may assign. tech_admin is absent —
+	// an importable tech_admin would be a privilege-escalation path through a CSV
+	// (D17); sender/recipient are per-parcel derived labels, not roles.
 	importRoleRe = regexp.MustCompile(`^(customer|depot_handler|vehicle_crew|parcel_ops_manager|observer)$`)
 )
 
-// plateParts splits a Kenyan registration into prefix / digits / suffix. The
-// canonical form is PREFIX + one space + digits + suffix (e.g. "KDA 123A"),
-// matching the seed data. The separator is optional in the source, so this
-// regex is what makes "kda123a", "KDA-123-A" and "KDA 123A" the same key.
+// plateParts splits a Kenyan registration into prefix/digits/suffix so formatting
+// variants ("kda123a", "KDA 123A") normalise to the same dedupe key.
 var plateParts = regexp.MustCompile(`^([A-Z]{2,3})[ -]?([0-9]{3})[ -]?([A-Z]?)$`)
 
-// NormalizePlate canonicalises a registration to the dedupe key for vehicles
-// (spec §5). Without the structural split, "kda123a" would stay "KDA123A" and
-// fail to dedupe against the existing "KDA 123A" — a silent duplicate.
+// NormalizePlate canonicalises a registration to the vehicle dedupe key (spec §5).
 func NormalizePlate(p string) string {
 	s := strings.ToUpper(strings.TrimSpace(p))
 	s = strings.Join(strings.Fields(s), " ")
@@ -50,8 +38,7 @@ func NormalizePlate(p string) string {
 	return s
 }
 
-// ValidateRow checks one row against the gates for its domain. Returns a
-// human-readable error or nil.
+// ValidateRow checks one row against its domain's gates.
 func ValidateRow(d Domain, r Row) error {
 	switch d {
 	case Depots:
@@ -83,9 +70,7 @@ func ValidateRow(d Domain, r Row) error {
 		if strings.TrimSpace(r["name"]) == "" {
 			return fmt.Errorf("name required")
 		}
-		// The role is optional — a blank cell takes the domain default (see
-		// importRole) — but a role that IS named must be one a source may
-		// assign.
+		// Role is optional (blank takes the domain default) but must be assignable.
 		if role := strings.TrimSpace(r["role"]); role != "" && !importRoleRe.MatchString(role) {
 			return fmt.Errorf("unknown role %q", role)
 		}
@@ -106,8 +91,7 @@ func ValidateRow(d Domain, r Row) error {
 	return nil
 }
 
-// ValidateAll validates a whole batch; on the first bad row it returns the
-// 1-based position and error so the operator can fix the source file.
+// ValidateAll returns the 1-based position of the first bad row.
 func ValidateAll(d Domain, rows []Row) error {
 	for i, r := range rows {
 		if err := ValidateRow(d, r); err != nil {
@@ -146,8 +130,7 @@ func ValidateAll(d Domain, rows []Row) error {
 	return nil
 }
 
-// ParseStages reads a JSON array string or a pipe-separated stage list into an
-// ordered slice. Both file and API sources emit JSON; manual entry may use "|".
+// ParseStages reads a JSON array or a pipe-separated list into an ordered slice.
 func ParseStages(s string) []string {
 	s = strings.TrimSpace(s)
 	if s == "" {

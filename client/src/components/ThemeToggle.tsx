@@ -1,7 +1,5 @@
-// One-tap theme switcher: a single icon button that cycles System → Light → Dark.
-// Replacing the old three-way segmented control keeps app bars uncluttered on
-// phones (where the wide control overlapped titles). The icon reflects the
-// currently selected mode; the persisted value still lives in useTheme().
+// One-tap theme switcher cycling System → Light → Dark; the persisted mode
+// lives in useTheme().
 import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

@@ -1,5 +1,5 @@
-// Packet S11 — CRM entry (ops only). Phones are E.164 so the customer path
-// segment is unambiguous; lookup is a server read, never an outbox write.
+// CRM entry (ops only): phones are E.164 so the path segment is unambiguous;
+// lookup is a server read, never an outbox write.
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';

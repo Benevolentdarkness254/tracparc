@@ -1,8 +1,6 @@
-// Packet S14 — import reference data from the API or a file manifest. The write
-// is an explicit admin action (POST /v1/admin/import/:domain) via a React Query
-// mutation; it is NOT a custody event and does not touch the outbox. Read-only
-// guarantee: conflicts are surfaced for human resolution in the SOURCE system
-// — this screen never auto-merges or deletes anything.
+// Import reference data (explicit admin action): not a custody event, not the
+// outbox. Conflicts are resolved in the SOURCE system — this screen never
+// auto-merges or deletes anything.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -79,13 +77,11 @@ export default function RegistryImportScreen() {
     },
     onSuccess: (data) => {
       setResult(data);
-      // Refresh derived surfaces after a successful apply (or a dry-run peek).
       void queryClient.invalidateQueries({ queryKey: ['config-state'] });
       void queryClient.invalidateQueries({ queryKey: ['import-reports'] });
       void queryClient.invalidateQueries({ queryKey: ['config-conflicts'] });
     },
     onError: (e) => {
-      // Server error contract is {"error": "..."}; surface it verbatim.
       setError(apiErrorMessage(e));
     },
   });

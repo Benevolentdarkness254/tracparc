@@ -1,19 +1,12 @@
 package main
 
-// Session scope endpoints (D17).
-//
-// The sign-in token names ONE workspace: a SACCO for tenant/platform staff,
-// nothing for a customer. These three routes let the client ask what the
-// caller belongs to, move the session into another of those workspaces, and —
-// for TracPrac's own staff only — list every SACCO on the platform.
-//
-// Nothing here is a second source of authority: the membership doors
-// (user_memberships, platform_staff_role) are the same ones sign-in reads,
-// and switching re-derives the role from the membership it lands in. A token
-// can never name a SACCO the caller does not belong to.
+// Session scope endpoints: read the caller's workspaces, switch into one, and
+// list every tenant (platform staff only). Switching re-derives the role from
+// the membership, so a token can never name a SACCO the caller does not belong to.
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -24,8 +17,6 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// membershipRow is one SACCO the caller belongs to, with the role they hold
-// there. This is what the workspace switcher lists.
 type membershipRow struct {
 	SACCOID   int64     `json:"sacco_id"`
 	SACCOName string    `json:"sacco_name"`
@@ -35,29 +26,20 @@ type membershipRow struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// currentWorkspace says which workspace the presented token names.
 type currentWorkspace struct {
 	Scope   string `json:"scope"`
 	SACCOID int64  `json:"sacco_id,omitempty"`
 	Role    string `json:"role"`
 }
 
-// membershipsResponse is the switcher's whole state in one round trip:
-// every belonging, whether the caller is TracPrac staff, and which one this
-// session is currently in.
 type membershipsResponse struct {
 	Memberships []membershipRow  `json:"memberships"`
 	Platform    bool             `json:"platform"`
 	Current     currentWorkspace `json:"current"`
 }
 
-// myMemberships lists the caller's workspaces.
-//
-// It reads through the SECURITY DEFINER door rather than the tables: the
-// list spans SACCOs the caller may not be able to SELECT from in their
-// current tenant transaction, and the door already scopes itself to
-// p_user_id. A person with no membership yet (a fresh customer) gets an
-// empty list, not an error — that is a valid starting state.
+// myMemberships reads through the SECURITY DEFINER door, which scopes itself to
+// p_user_id. No membership yet (a fresh customer) is an empty list, not an error.
 func myMemberships(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -91,9 +73,7 @@ func myMemberships(pool *db.Pool) gin.HandlerFunc {
 			if err := rows.Err(); err != nil {
 				return err
 			}
-			// A platform admin may hold no membership at all and still has
-			// a workspace — the whole platform. ErrNoRows is simply "not
-			// platform staff", not a failure.
+			// ErrNoRows means not platform staff, not a failure.
 			var platformRole string
 			qerr := tx.QueryRow(ctx, `SELECT role FROM platform_staff_role($1)`, id.UserID).
 				Scan(&platformRole)
@@ -117,19 +97,14 @@ func myMemberships(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// switchWorkspaceRequest names the workspace the client wants next: the
-// literal "platform" or a SACCO id.
+// switchWorkspaceRequest names the next workspace: "platform" or a SACCO id.
 type switchWorkspaceRequest struct {
 	Workspace string `json:"workspace" binding:"required"`
 }
 
-// switchWorkspace mints a fresh access token for another workspace.
-//
-// Only the ACCESS token changes. The refresh token stays as it was, so a
-// switched session lives at most one access-token lifetime before refresh
-// returns the caller to the sign-in default. That is deliberate: a refresh
-// token is a long-lived credential and must not be able to permanently pin
-// a session to a tenant the sign-in rules did not choose.
+// switchWorkspace mints a fresh access token for another workspace. Only the
+// access token changes: the refresh token must not pin a session to a tenant
+// the sign-in rules did not choose.
 func switchWorkspace(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req switchWorkspaceRequest
@@ -143,8 +118,15 @@ func switchWorkspace(pool *db.Pool) gin.HandlerFunc {
 			respondError(c, err, "switch workspace")
 			return
 		}
-		// Carry the step-up clock across the switch: changing workspace is
-		// not a re-authentication, so it must not extend or reset suv.
+		// The working tenant belongs to the person, not the token (D22).
+		if _, err := pool.Exec(c.Request.Context(),
+			`SELECT auth_set_workspace($1, $2, $3)`, id.UserID, scope, saccoID); err != nil {
+			respondError(c, err, "switch workspace")
+			return
+		}
+		slog.Info("workspace switch",
+			"user", id.UserID, "from_sacco", id.SACCOID, "to_sacco", saccoID, "scope", scope)
+		// Not a re-authentication: the step-up clock must not move.
 		access, err := auth.IssueAccessSU(id.UserID, saccoID, role, scope, id.OTPVerifiedAt)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -159,24 +141,21 @@ func switchWorkspace(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// listPlatformSaccos is the platform admin's tenant picker.
-//
-// It is the ONE cross-tenant read TracPrac staff get, and it is gated on the
-// session scope rather than the role claim so a SACCO roster import could
-// never mint it (tech_admin is not importable — D17).
+// listPlatformSaccos is the ONE cross-tenant read TracPrac staff get, gated on
+// session scope so a SACCO roster import could never mint it.
 func listPlatformSaccos(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if identityOf(c).Scope != auth.ScopePlatform {
 			c.JSON(http.StatusForbidden, gin.H{"error": "TracPrac staff only"})
 			return
 		}
-		saccos, err := platformSaccos(c.Request.Context(), pool)
+		saccos, err := saccoDirectory(c.Request.Context(), pool)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
 		if saccos == nil {
-			saccos = []platformSacco{}
+			saccos = []saccoDirectoryRow{}
 		}
 		c.JSON(http.StatusOK, gin.H{"saccos": saccos})
 	}

@@ -1,14 +1,9 @@
-// Regression: the base64url decoder must handle JWT payloads whose length is
-// not a multiple of 4 (padded with '=' / '=='). A previous implementation used
-// -1 (the indexOf result for padding) directly in the bit math, which set all
-// high bits and appended a trailing 0xFF, breaking JSON.parse. The server's
-// real access tokens have a 114-char payload (mod 4 == 2, '==' padding), so
-// sign-in silently failed: decode returned null, the auth gate never redirected.
+// Regression: the base64url decoder must handle payloads whose length is not a
+// multiple of 4 (==' padding). Using -1 in the bit math appended a stray 0xFF, broke
+// JSON.parse and silently failed sign-in on the server's 114-char payload.
 import { decodeAccessClaims, isExpired } from '../decodeToken';
 
-// A real-shaped server access token: payload {"exp":...,"iat":...,"role":...,
-// "sacco":"1","sub":"1"} with 114 chars -> '==' padding. Signature is filler;
-// the client never verifies it (the server does).
+// Real-shaped token: 114-char payload -> '==' padding; signature is filler (never verified client-side).
 const REAL_PAYLOAD =
   'eyJleHAiOjE3OTUwOTY2NjUsImlhdCI6MTc5NTA5NTc2NSwicm9sZSI6InBhcmNlbF9vcHNfbWFuYWdlciIsInNhY2NvIjoiMSIsInN1YiI6IjEifQ';
 const REAL_TOKEN = `header.${REAL_PAYLOAD}.signature`;
@@ -27,8 +22,7 @@ describe('decodeAccessClaims', () => {
     // If the decoder emits a stray 0xFF, JSON.parse throws and claims are null.
     const claims = decodeAccessClaims(REAL_TOKEN);
     expect(claims).not.toBeNull();
-    // Every claim string must be clean ASCII — a trailing byte corrupts the
-    // last value ("sub") and would make this fail.
+    // Every claim must be clean ASCII; a trailing byte corrupts the last value.
     expect(claims?.sub).toBe('1');
     expect(claims?.sub?.charCodeAt(claims.sub.length - 1)).toBe(0x31); // '1'
   });
@@ -65,8 +59,7 @@ describe('decodeAccessClaims', () => {
   it('isExpired respects exp and skew', () => {
     const claims = decodeAccessClaims(REAL_TOKEN);
     expect(claims).not.toBeNull();
-    // exp 1795096665 is in the future relative to the token's iat; with a
-    // huge skew everything is expired, with none it depends on wall clock.
+    // exp is in the future; with a huge skew everything is expired.
     expect(isExpired({ sub: '1', sacco: '1', role: 'x', scope: 'tenant', exp: 100 }, 0)).toBe(true);
     expect(isExpired({ sub: '1', sacco: '1', role: 'x', scope: 'tenant', exp: 4102444800 }, 0)).toBe(false);
   });

@@ -1,11 +1,10 @@
-// sync.test.ts — exercises the sync engine exactly as the guide describes it.
+// sync.test.ts — the custody outbox: offline capture, exactly-once delivery, parking, retry.
 import assert from "node:assert/strict";
 import {backoffAfter, capture, drain} from "./outbox.ts";
 import {openDatabase} from "./testdb.ts";
 
 const db = openDatabase();
 
-// --- capture three events while the device is OFFLINE ---
 const u1 = capture(db, { parcelId: "p1", eventType: "dispatched" });
 const u2 = capture(db, { parcelId: "p1", eventType: "in_transit" });
 const u3 = capture(db, { parcelId: "p2", eventType: "registered" });
@@ -18,9 +17,8 @@ assert.deepEqual(seqs.map((r) => r.device_seq), [1, 2, 3],
     "device_seq is monotonic and preserves capture order");
 console.log("capture: 3 events queued offline, order 1,2,3");
 
-// --- a stub server that behaves like ON CONFLICT (event_uuid) DO NOTHING ---
 const seen = new Map<string, number>();
-let failuresLeft = 2; // the network is down twice
+let failuresLeft = 2;
 
 async function flakyServer(batch: unknown[]) {
     if (failuresLeft > 0) {
@@ -50,7 +48,6 @@ for (const [uuid, count] of seen) {
 }
 console.log(`exactly-once: server received ${seen.size} distinct events, no duplicates`);
 
-// --- a rejected event is parked with its reason, never silently dropped ---
 const bad = capture(db, { parcelId: "p3", eventType: "released" }); // illegal
 async function rejectingServer(batch: unknown[]) {
     return (batch as { event_uuid: string }[]).map((e) => ({
@@ -64,7 +61,6 @@ r = await drain(db, rejectingServer);
 assert.equal(r.parked, 1, "the rejected event is parked");
 console.log(`rejected event: status=parked, reason="illegal transition for parcel p3"`);
 
-// --- an UNKNOWN outcome is retried, never parked as rejection ---
 const mystery = capture(db, { parcelId: "p4", eventType: "price_confirmed" });
 async function silentServer(batch: unknown[]) {
     // the server records the event but its reply for it never arrives
@@ -80,7 +76,6 @@ assert.equal(m.status, "pending", "missing result stays pending for retry");
 assert.equal(m.attempts, 1, "the unknown outcome still counted an attempt");
 console.log(`unknown outcome: stays pending, attempts=${m.attempts}, retryable with same uuid`);
 
-// --- a server-side "internal error" is transient, so it retries too ---
 const flaky = capture(db, { parcelId: "p5", eventType: "id_issued" });
 async function internalErrorServer(batch: unknown[]) {
     void batch;
@@ -95,7 +90,6 @@ assert.equal(f.status, "pending");
 assert.equal(f.attempts, 1);
 console.log(`internal error: stays pending, attempts=${f.attempts}`);
 
-// --- a replay cannot create a second record ---
 const before = db.prepare("SELECT COUNT(*) AS n FROM outbox").get() as { n: number };
 db.prepare("UPDATE outbox SET status = 'pending' WHERE event_uuid = ?").run(u1);
 await drain(db, flakyServer);

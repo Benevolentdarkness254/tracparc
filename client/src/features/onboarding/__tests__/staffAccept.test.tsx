@@ -5,8 +5,7 @@ import {
   press,
   resetOnboardingMocks,
 } from '../testHarness';
-// D19: the invitee asks for a code sent to the INVITATION's phone, then
-// accepts with it. Holding the token alone is not enough.
+// D19: the invitee asks for a code sent to the INVITATION's phone, then accepts.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import StaffAcceptScreen from '../../../../app/(auth)/staff-accept';

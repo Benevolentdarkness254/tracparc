@@ -2,9 +2,7 @@ package custody
 
 import "testing"
 
-// The state machine is small, total and testable without a database —
-// so it is tested exhaustively. This table is the executable form of the
-// claim "a parcel cannot be delivered at a depot it never reached".
+// The state machine is small and total, so it is tested exhaustively.
 func TestAllowed(t *testing.T) {
 	cases := []struct {
 		from, to string
@@ -35,10 +33,7 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
-// StatusOf's grouping is part of the client API surface (SMS and app
-// wording), so the mapping is pinned by test just like the transitions
-// are — including the unknown-event case, which must stay visible rather
-// than be silently mapped onto a real status.
+// StatusOf's grouping is client-facing (SMS/app wording), so it is pinned by test.
 func TestStatusOf(t *testing.T) {
 	cases := map[string]string{
 		Registered: "registered",
@@ -56,9 +51,7 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-// The error message is diagnostic payload, not prose: it is shown to
-// operators investigating rejected sync-queue events, so its exact shape
-// is asserted to catch accidental regressions in the format.
+// The error message is shown to operators, so its exact shape is asserted.
 func TestIllegalTransitionMessage(t *testing.T) {
 	e := &IllegalTransition{ParcelCode: "TP-1", From: "in_transit", To: "released"}
 	if e.Error() != "illegal transition for parcel TP-1: in_transit -> released" {
@@ -66,10 +59,7 @@ func TestIllegalTransitionMessage(t *testing.T) {
 	}
 }
 
-// The authority matrix, same exhaustive style as the state machine. The
-// matrix is reconciled with ANCHOR §8: depot handlers confirm money at the
-// counter and check ownership at pickup; crews record transit; observers
-// and tech_admins never originate custody events.
+// The authority matrix, same exhaustive style; see eventRoles in ingest.go.
 func TestRoleMay(t *testing.T) {
 	cases := []struct {
 		role, event string

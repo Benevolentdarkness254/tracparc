@@ -1,13 +1,10 @@
-// Regression: a 401 from an auth endpoint (e.g. invalid OTP code) must surface
-// immediately, NOT trigger the single-flight refresh + retry. Previously the
-// response interceptor refreshed the session and re-POSTed verify with the same
-// (already-invalid) code, producing a confusing delayed "invalid code" and
-// burning a valid refresh token.
+// Regression: a 401 from an auth endpoint (e.g. invalid OTP) must surface immediately,
+// NOT trigger the single-flight refresh + retry (which re-POSTed verify with the same
+// invalid code and burned a valid refresh token).
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { api } from '../client';
 
-// The refresh flow uses plain axios.post; spy on it so we can assert it is
-// never called when an auth endpoint 401s.
+// Spy on the plain axios.post the refresh flow uses, to assert it is never called.
 const postSpy = jest.spyOn(axios, 'post');
 
 function makeAuthError(url: string): AxiosError {
@@ -51,7 +48,7 @@ it.each([
     response: { status: 401, data: { error: 'invalid code' } },
   });
 
-  // One request only — no refresh POST, no replay of the original.
+  // One request only: no refresh POST, no replay of the original.
   expect(postSpy).not.toHaveBeenCalled();
   expect(seen).toEqual([url]);
 });

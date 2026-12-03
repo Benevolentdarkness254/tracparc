@@ -1,6 +1,5 @@
 import { press, resetOnboardingMocks, signedIn } from '../testHarness';
-// D19: an ops manager may grant only the roles below them, and only in
-// their own SACCO (no SACCO picker for a tenant session).
+// D19: an ops manager grants only the roles below them, in their own SACCO.
 import React from 'react';
 import { waitFor } from '@testing-library/react-native';
 import StaffOnboardingScreen from '../../../../app/(app)/admin/staff';

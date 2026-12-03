@@ -5,8 +5,7 @@ import {
   resetOnboardingMocks,
   visitor,
 } from '../testHarness';
-// D18: the public SACCO directory routes a visitor to signup, refuses a
-// SACCO that closed public signup, and lets a signed-in customer JOIN.
+// D18: visitor routes to signup, closed signup is refused, a customer joins.
 import React from 'react';
 import { waitFor } from '@testing-library/react-native';
 import SaccosScreen from '../../../../app/(auth)/saccos';

@@ -10,17 +10,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Pool wraps pgxpool.Pool so the rest of the code depends on this thin
-// abstraction instead of pgx directly — this keeps the door open for
-// swapping or instrumenting the driver without touching call-sites.
+// Pool wraps pgxpool.Pool so the rest of the code does not depend on pgx directly.
 type Pool struct {
 	inner *pgxpool.Pool
 }
 
-// Connect creates a connection pool for the given URL and verifies it with a
-// Ping so a bad URL or unreachable database fails at startup rather than on
-// the first request. On failure the half-built pool is closed to avoid
-// leaking connections.
+// Connect pings at startup so a bad URL fails here, not on the first request.
 func Connect(ctx context.Context, url string) (*Pool, error) {
 	p, err := pgxpool.New(ctx, url)
 	if err != nil {
@@ -36,33 +31,19 @@ func Connect(ctx context.Context, url string) (*Pool, error) {
 // Close releases all pooled connections; call once on server shutdown.
 func (p *Pool) Close() { p.inner.Close() }
 
-// Tx re-exports pgx.Tx so handlers can pass transactions around without
-// importing pgx themselves.
+// Tx re-exports pgx.Tx so handlers need not import pgx.
 type Tx = pgx.Tx
 
-// WithTx runs fn inside a single database transaction that is scoped to one
-// SACCO (tenant). It sets the app.sacco_id session variable, which PostgreSQL
-// row-level security policies compare against — this is how the one-database-
-// for-all-SACCOs design enforces tenant isolation at the database level rather
-// than trusting every query to remember its WHERE clause.
-//
-// The transaction rolls back automatically unless fn returns nil and Commit
-// succeeds: defer Rollback is a no-op after Commit, so an error anywhere in fn
-// leaves the database untouched.
-
+// WithTx runs fn in one transaction scoped to a SACCO by setting app.sacco_id,
+// which RLS policies compare against — isolation is enforced at the database.
 func WithTx(ctx context.Context, p *Pool, saccoID int64, fn func(Tx) error) error {
 	tx, err := p.inner.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin %w", err)
 	}
-	// Releasing the tx either way; harmless if Commit already succeeded.
 	defer tx.Rollback(ctx)
-	// true = TRANSACTION-local: the setting lives until this transaction
-	// ends and never leaks onto the pooled connection. A bare SET would
-	// leak the tenant to the next request on this connection.
-	// The value goes over as a string because set_config's value argument is
-	// text; handing pgx an int64 against a text parameter has no encode plan
-	// and fails every request with "internal error".
+	// true = transaction-local, so the tenant never leaks onto the pooled
+	// connection; the value must be text — set_config has no int64 encode plan.
 	if _, err := tx.Exec(ctx,
 		"SELECT set_config('app.sacco_id', $1, true)",
 		strconv.FormatInt(saccoID, 10)); err != nil {
@@ -77,9 +58,7 @@ func WithTx(ctx context.Context, p *Pool, saccoID int64, fn func(Tx) error) erro
 	return nil
 }
 
-// InTx is WithTx without tenant scoping: it runs fn inside a single
-// transaction for work that spans tenants (migrations, lookups of global
-// reference data) or that has no RLS-visible tables to read.
+// InTx is WithTx without tenant scoping, for cross-tenant or RLS-free work.
 func InTx(ctx context.Context, p *Pool, fn func(Tx) error) error {
 	tx, err := p.inner.Begin(ctx)
 	if err != nil {
@@ -95,18 +74,14 @@ func InTx(ctx context.Context, p *Pool, fn func(Tx) error) error {
 	return nil
 }
 
-// Exec runs a single statement outside any transaction. Tenant-scoped writes
-// should go through WithTx so RLS sees app.sacco_id; use this only for
-// statements that do not depend on tenant context (requestOtp writes
-// otp_codes — a table with no tenant, §6.2).
+// Exec runs outside any transaction; tenant-scoped writes go through WithTx
+// so RLS sees app.sacco_id.
 func (p *Pool) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	return p.inner.Exec(ctx, sql, args...)
 }
 
-// QueryRow runs a single read outside any transaction. The only callers on
-// the request path are the public doors (getPublicParcel, getPublicTracking):
-// they call SECURITY DEFINER functions that carry their own narrow,
-// owner-run projection — no tenant tables are touched directly (§6.4).
+// QueryRow runs a read outside a transaction; the public doors use SECURITY
+// DEFINER functions instead of touching tenant tables directly (§6.4).
 func (p *Pool) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	return p.inner.QueryRow(ctx, sql, args...)
 }

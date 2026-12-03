@@ -1,32 +1,20 @@
-// Avatar — the account face of the app.
-//
-// The product has no avatar upload: a photo would be another identity field to
-// police, another column to sync and another thing to fail offline. So the
-// circle is drawn from what the app already knows for certain — the person's
-// name (their initials) or the tail of their phone number. It renders the same
-// on every device, needs no network, and never shows a broken image.
+// Initials avatar: the product has no avatar upload, so the face is drawn from
+// the name or phone — offline, deterministic, never a broken image.
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, spacing, type } from '../theme/tokens';
 
 export interface AvatarProps {
-  /** Full name of the person (e.g. "Amina Otieno"). */
   name?: string | null;
-  /** Phone number — used only when there is no name to draw initials from. */
   phone?: string | null;
-  /** Diameter in points. */
   size?: number;
-  /** When set the avatar becomes a button (the account door). */
   onPress?: () => void;
   accessibilityLabel?: string;
   testID?: string;
 }
 
-// initialsFor turns a name into at most two letters. A name with several words
-// uses the first and the last ("Amina Otieno" -> "AO"), because in Kenya the
-// middle name is often the one people do not answer to. A single word gives its
-// first two letters.
+// First + last initials: the middle name is often unused in Kenya.
 export function initialsFor(name?: string | null, phone?: string | null): string {
   const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
   const first = words[0];

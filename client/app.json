@@ -8,7 +8,15 @@
     "scheme": "tracparc",
     "userInterfaceStyle": "automatic",
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        {
+          "headers": {
+            "Cross-Origin-Embedder-Policy": "credentialless",
+            "Cross-Origin-Opener-Policy": "same-origin"
+          }
+        }
+      ],
       "expo-sqlite",
       "expo-secure-store",
       "expo-image",

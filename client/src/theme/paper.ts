@@ -1,9 +1,5 @@
-// react-native-paper theme derived from the Refined Minimal tokens.
-// Paper only understands its MD3Colors subset, so the surface-container tiers
-// live in tokens.ts for custom components; here we map the roles Paper uses.
-// Flat, outline-based depth: every elevation level resolves to the card surface
-// (no tinted MD3 shadows). roundness 8 => a soft, modern corner that matches
-// tokens.radius.base; custom components use tokens.radius directly.
+// react-native-paper theme derived from the tokens. Paper only understands its MD3Colors
+// subset, so surface-container tiers live in tokens.ts. Flat depth: every elevation is `card`.
 
 import { MD3DarkTheme, MD3LightTheme, type MD3Theme } from 'react-native-paper';
 import { darkColors, lightColors, type ThemeColors } from './tokens';
@@ -42,7 +38,6 @@ function buildTheme(base: MD3Theme, c: ThemeColors): MD3Theme {
       inverseOnSurface: c.inverseOnSurface,
       inversePrimary: c.inversePrimary,
       scrim: c.scrim,
-      // Flat depth — no tinted elevation overlays.
       elevation: {
         level0: c.background,
         level1: c.card,

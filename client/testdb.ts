@@ -1,12 +1,5 @@
-// client/testdb.ts — Node-only test factories. Kept OUT of the engine files
-// so Metro never has to resolve node:sqlite when bundling the app. The
-// engines themselves are platform-agnostic (SqliteDatabase interface); in the
-// app the same schemas are applied by src/lib/db/adapter.ts (expo-sqlite).
-//
-// The wrapper normalizes undefined→null exactly like the expo adapter: the
-// engines may bind an optional error string, node:sqlite's runtime accepts
-// undefined (as NULL) but its type defs do not — normalizing keeps both
-// backends contract-identical without touching engine code.
+// Node-only test factories, kept out of the engine files so Metro never resolves
+// node:sqlite. The wrapper normalizes undefined→null exactly like the expo adapter.
 import {DatabaseSync} from "node:sqlite";
 import {SCHEMA} from "./outbox.ts";
 import {GPS_SCHEMA} from "./gps_outbox.ts";

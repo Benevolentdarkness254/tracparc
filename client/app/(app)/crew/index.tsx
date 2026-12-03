@@ -1,10 +1,6 @@
-// Crew ↔ vehicle assignments — the depot decides who drives which vehicle.
-//
-// The roster comes from the server (every vehicle_crew member of the tenant),
-// so this screen never invents a crew list and never hides an unassigned
-// member. Assigning and unassigning are direct API writes: the server owns
-// the assignment table and retires the old assignment instead of deleting it
-// (the custody trail may already reference the vehicle).
+// Crew ↔ vehicle assignments: the roster comes from the server, and writes are
+// direct — the old assignment is retired, never deleted, because the custody
+// trail may reference the vehicle.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -33,7 +29,6 @@ export default function CrewScreen() {
   const role = useAuthStore((s) => s.identity?.role);
   const isStaff = role === 'depot_handler' || role === 'parcel_ops_manager';
 
-  // The vehicle the handler picked for a row, until the assignment is saved.
   const [picked, setPicked] = useState<Map<number, string>>(() => new Map());
   const [busyUser, setBusyUser] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +61,6 @@ export default function CrewScreen() {
         next.delete(userId);
         return next;
       });
-      // The roster now shows the new vehicle (or no vehicle): refresh it.
       await queryClient.invalidateQueries({ queryKey: ['crew-assignments'] });
     } catch (err) {
       setError(apiErrorMessage(err));

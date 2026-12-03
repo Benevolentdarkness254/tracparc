@@ -1,10 +1,5 @@
-// Onboarding reads and writes (D18, D19), split by who may call them.
-//
-// The public hooks back the signed-out screens (the SACCO directory, signup,
-// invitation acceptance); the staff hooks back the ops manager's and tech
-// admin's onboarding workspace. Keeping them in one module is deliberate: the
-// role gate is a property of the ROUTE, and having every onboarding query in
-// one place makes it obvious which ones are anonymous.
+// Onboarding reads/writes (D18, D19): public hooks for the signed-out screens,
+// staff hooks for the admin workspace. The role gate is a property of the route.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   acceptInvitation,
@@ -15,6 +10,7 @@ import {
   joinSacco,
   listPublicSaccos,
   listStaffInvitations,
+  onboardSacco,
   putSaccoProfile,
   requestInvitationOtp,
   retireStaff,
@@ -22,14 +18,11 @@ import {
   signupCustomer,
 } from '../../lib/api/onboarding';
 
-// ---------- public ----------
-
 export function usePublicSaccos() {
   return useQuery({
     queryKey: ['public-saccos'],
     queryFn: listPublicSaccos,
-    // The directory changes only when a SACCO edits its profile; a minute of
-    // staleness is invisible to a visitor choosing a SACCO.
+    // The directory only changes when a SACCO edits its profile.
     staleTime: 60_000,
   });
 }
@@ -51,7 +44,6 @@ export function useJoinSacco() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: joinSacco,
-    // The account screen draws the person's SACCOs from this list.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['my-memberships'] });
     },
@@ -67,8 +59,6 @@ export function useAcceptInvitation() {
     mutationFn: ({ token, code }: { token: string; code: string }) => acceptInvitation(token, code),
   });
 }
-
-// ---------- staff administration ----------
 
 // A platform session may name any SACCO; a tenant session's list is its own.
 export function useStaffInvitations(saccoId?: number) {
@@ -121,8 +111,20 @@ export function usePutSaccoProfile() {
     mutationFn: putSaccoProfile,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['sacco-profile'] });
-      // The public profile is what a visitor reads: refresh it too.
       void queryClient.invalidateQueries({ queryKey: ['public-saccos'] });
+    },
+  });
+}
+
+// Onboarding creates a tenant, so the directory and the invitation list are
+// both stale.
+export function useOnboardSacco() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: onboardSacco,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['platform-saccos'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-invitations'] });
     },
   });
 }

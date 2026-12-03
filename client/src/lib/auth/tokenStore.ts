@@ -1,7 +1,6 @@
-// Refresh token lives in secure storage (Keychain/Keystore); the short-lived
-// access token lives in memory only (never persisted) so a stolen device dump
-// cannot replay it. All secure-store access is guarded so Jest/web (where the
-// native module may be unavailable) degrade to in-memory only.
+// Refresh token in secure storage (Keychain/Keystore); the access token is memory-only
+// (never persisted) so a stolen device dump cannot replay it. Secure-store access is
+// guarded so Jest/web (where the native module may be unavailable) degrade to memory only.
 import * as SecureStore from 'expo-secure-store';
 
 const REFRESH_KEY = 'tracparc.refresh_token';

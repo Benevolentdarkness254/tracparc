@@ -1,9 +1,5 @@
-// Crew assignment tests (RNTL + jest.mock endpoints, NO MSW).
-//
-// The crew roster belongs to the depot: it decides who drives which vehicle,
-// and the server keeps every assignment (retired, never deleted). The screen
-// must show the whole roster — including members nobody has assigned — and
-// must never offer the action to a role that has no business at the depot.
+// Crew roster tests: the depot decides assignments, keeps every one (retired,
+// never deleted), and non-depot roles stay out.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import CrewScreen from '../../../../app/(app)/crew/index';
@@ -30,8 +26,7 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The identity.role selector decides who may assign; emulate it the same way
-// the staff-parcels test does.
+// The identity.role selector decides who may assign.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
 jest.mock('../../../lib/custody/capture', () => ({
@@ -44,9 +39,8 @@ jest.mock('../../../lib/sync/syncService', () => ({
   useSyncStore: jest.fn((selector: (s: unknown) => unknown) => selector({ run: jest.fn() })),
 }));
 
-// Paper's Menu measures the anchor before it can open, which never settles
-// under jest — the menu is flattened to a plain View, like the FlashList
-// mock in the staff-parcels suite.
+// Paper's Menu measures its anchor before opening, which never settles under
+// jest, so the menu is flattened to a plain View.
 jest.mock('react-native-paper', () => {
   const actual = jest.requireActual('react-native-paper');
   const ReactLocal = require('react');
@@ -74,7 +68,6 @@ const vehicles = [
   { id: '2', plate: 'KDB 456B', capacity_kg: '500' },
 ];
 
-// Joseph drives a vehicle, Achieng has none yet — the roster lists both.
 const assignments = [
   {
     user_id: 2,
@@ -113,9 +106,7 @@ it('lists the whole crew roster with the vehicle each member drives', async () =
   expect(view.getByText('Joseph Kimani')).toBeTruthy();
   expect(view.getByText('+254700000002')).toBeTruthy();
   expect(view.getByTestId('crew-vehicle-2')).toBeTruthy();
-  // The plate shows in the row and in the vehicle picker.
   expect(view.getAllByText(/KDA 123A/).length).toBeGreaterThan(0);
-  // A crew member nobody has assigned is still on the roster.
   expect(view.getByTestId('crew-row-3')).toBeTruthy();
   expect(view.getByTestId('crew-vehicle-3')).toBeTruthy();
   expect(view.getByText('Unassigned')).toBeTruthy();
@@ -141,7 +132,6 @@ it('unassigns a crew member by retiring the assignment', async () => {
   await fireEvent.press(view.getByTestId('crew-unassign-2'));
 
   await waitFor(() => expect(mockedAssignCrewToVehicle).toHaveBeenCalledWith(2, null));
-  // Nobody to unassign: the action is only offered where there is one.
   expect(view.queryByTestId('crew-unassign-3')).toBeNull();
 });
 

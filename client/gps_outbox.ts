@@ -1,9 +1,4 @@
-// client/gps_outbox.ts — the GPS twin of outbox.ts. Crew devices capture
-// position fixes offline and flush them to POST /v1/positions on reconnect.
-// The dedup key is (vehicle_id, recorded_at) — device time — on BOTH sides:
-// the server's UNIQUE constraint + ON CONFLICT DO NOTHING makes every retry
-// safe, exactly like event_uuid does for custody events (rule 3). Pings are
-// telemetry, not the custody log: losing one delays the map, never evidence.
+// Offline-first GPS outbox: fixes are queued and flushed on reconnect; the (vehicle_id, recorded_at) dedup key makes every retry safe.
 import type {SqliteDatabase} from "./src/lib/db/types";
 import {backoffAfter} from "./outbox.ts";
 
@@ -15,7 +10,7 @@ export interface GpsCaptureInput {
     vehicleId: number;
     lat: number;
     lon: number;
-    recordedAt?: string; // device time, ISO-8601; defaults to now
+    recordedAt?: string;
 }
 
 export interface GpsRow {
@@ -36,13 +31,8 @@ export interface GpsPing {
     recorded_at: string;
 }
 
-// The server answers {"accepted": n} — n counts NEW rows; duplicates are
-// silently ignored, which is success for the queue (the fix is recorded).
 export type GpsSender = (positions: GpsPing[]) => Promise<{ accepted: number }>;
 
-// GpsHttpError carries the HTTP status so drain() can tell a domain
-// rejection (park — retrying cannot help) from a transient failure
-// (stay pending — the fix may already be server-side).
 export class GpsHttpError extends Error {
     readonly status: number;
     constructor(status: number, message: string) {
@@ -67,13 +57,9 @@ CREATE TABLE IF NOT EXISTS gps_outbox (
 );
 CREATE INDEX IF NOT EXISTS gps_outbox_drain_idx ON gps_outbox (status, local_id);`;
 
-// captureGps() queues one fix. The local UNIQUE constraint dedups at
-// capture time too: the same (vehicle, device-time) fix is never queued
-// twice, so a flaky GPS callback cannot bloat the queue. Returns the new
-// row's local_id, or null when the fix was already queued.
 export function captureGps(db: SqliteDatabase, input: GpsCaptureInput): number | null {
     const recordedAt = input.recordedAt ?? new Date().toISOString();
-    db.exec("BEGIN IMMEDIATE"); // one local transaction, like custody capture
+    db.exec("BEGIN IMMEDIATE");
     try {
         const row = db.prepare(
             `INSERT INTO gps_outbox (vehicle_id, lat, lon, recorded_at)
@@ -95,26 +81,17 @@ export interface GpsDrainOptions {
     parkAfterAttempts?: number;
 }
 
-// isRejection: a 4xx verdict on the DATA (bad coordinates, unknown vehicle,
-// role forbidden) — retrying the same payload cannot help. 401 (re-auth)
-// and 429 (rate limit) are transient, not rejections.
 function isRejection(err: unknown): err is GpsHttpError {
     return err instanceof GpsHttpError &&
         err.status >= 400 && err.status < 500 &&
         err.status !== 401 && err.status !== 429;
 }
 
-// drainGps() pushes pending fixes in capture order. Success marks the whole
-// batch 'sent' — even fixes the server counted as duplicates, because a
-// duplicate means the fix IS recorded. Network/5xx failures leave rows
-// pending with attempts+1 (park only after the cap); a domain rejection
-// parks immediately with the server's reason. Nothing is ever deleted.
 export async function drainGps(
     db: SqliteDatabase,
     send: GpsSender,
     opts: GpsDrainOptions = {},
 ): Promise<{ sent: number; parked: number }> {
-    // The server accepts at most 500 pings per request.
     const batchSize = Math.min(opts.batchSize ?? 100, 500);
     const parkAfter = opts.parkAfterAttempts ?? 10;
 
@@ -152,9 +129,6 @@ export async function drainGps(
                         parked++;
                         progressed++;
                     } else {
-                        // Outcome UNKNOWN: the batch may already be recorded
-                        // server-side. Retrying is safe — the server's
-                        // ON CONFLICT turns repeats into duplicates.
                         const nextAttempts = r.attempts + 1;
                         const status: GpsStatus =
                             nextAttempts >= parkAfter ? "parked" : "pending";
@@ -173,8 +147,8 @@ export async function drainGps(
                 db.exec("ROLLBACK");
                 throw e;
             }
-            if (rejected) continue; // next batch may still go through
-            return { sent, parked }; // transient: let backoff schedule the retry
+            if (rejected) continue;
+            return { sent, parked };
         }
 
         db.exec("BEGIN IMMEDIATE");

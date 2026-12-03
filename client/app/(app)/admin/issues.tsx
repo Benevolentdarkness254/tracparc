@@ -1,10 +1,6 @@
-// The technical issue queue — what the users of this SACCO reported as broken.
-//
-// An issue report is NOT a custody record: it never enters the parcel event
-// log, so nothing here can move a parcel. The queue is read-only (there is no
-// update and no delete) and the server owns it — it answers 403 for anyone
-// but a tech admin or the parcel ops manager. The client gate below mirrors
-// that rule so a customer never triggers a request that is bound to fail.
+// Technical issue queue: read-only, never a custody record. The server answers
+// 403 for anyone but the tech admin or the parcel ops manager; the client gate
+// below mirrors that rule.
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -39,8 +35,7 @@ const CATEGORY_LABELS: Record<Category, string> = {
   other: 'Other',
 };
 
-// The category is the triage key the technical team sorts by, so it is a
-// semantic pill rather than plain text.
+// The category is the triage key, so it is a semantic pill.
 function CategoryChip({ category, testID }: { category: Category; testID?: string }) {
   const { colors } = useTheme();
   const palette =
@@ -111,8 +106,7 @@ export default function AdminIssuesScreen() {
               accessibilityState={{ selected }}
               onPress={() => {
                 setFilter(option.key);
-                // A row that is expanded under another filter would vanish
-                // mid-read, so the expansion is dropped with the filter.
+                // Drop the expansion with the filter so a row cannot vanish mid-read.
                 setExpandedId(null);
               }}
               style={[

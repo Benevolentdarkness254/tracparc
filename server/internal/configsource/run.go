@@ -22,13 +22,8 @@ type RunOutcome struct {
 	Digest    string         `json:"digest"`
 }
 
-// Run is the single import orchestrator shared by every source. Fetch happens
-// outside the transaction (network/file I/O must not hold a DB tx open); the
-// diff, report and any apply happen in ONE tenant-scoped transaction.
-//
-// D2 / spec §6: if ANY collision is found the whole import is blocked — no
-// partial apply — and the conflicts are persisted in the report notes for the
-// review queue. A dry run likewise writes a report but changes no config rows.
+// Run is the shared import orchestrator: fetch outside the tx, then diff, report
+// and apply in one tenant-scoped tx. Any conflict blocks the whole import (D2).
 func Run(ctx context.Context, pool *db.Pool, saccoID, actorID int64, d Domain, adapter SourceAdapter, dryRun bool, fileName string) (RunOutcome, error) {
 	rows, err := adapter.Fetch(ctx, d)
 	if err != nil {
@@ -41,9 +36,8 @@ func Run(ctx context.Context, pool *db.Pool, saccoID, actorID int64, d Domain, a
 		if err != nil {
 			return err
 		}
-		// Diff returns conflicts in a separate []Conflict, not in res.Conflict,
-		// so res.Counts() reports conflict:0. Fold the real conflict count in
-		// for both the HTTP response and the import_reports audit row.
+		// Diff returns conflicts separately (not in res.Conflict), so fold the real
+		// count into res.Counts() for the response and the audit row.
 		counts := res.Counts()
 		if len(conflicts) > 0 {
 			counts["conflict"] = len(conflicts)
@@ -84,8 +78,7 @@ func Run(ctx context.Context, pool *db.Pool, saccoID, actorID int64, d Domain, a
 	return out, nil
 }
 
-// writeReport appends an audit row without touching config tables. Used for
-// dry-run and conflict outcomes; Apply writes its own report for real applies.
+// writeReport appends an audit row without touching config tables (dry-run/conflict).
 func writeReport(ctx context.Context, tx db.Tx, rep Report) error {
 	counts, _ := json.Marshal(rep.Counts)
 	_, err := tx.Exec(ctx,
@@ -97,9 +90,7 @@ func writeReport(ctx context.Context, tx db.Tx, rep Report) error {
 	return err
 }
 
-// ListActive returns the live (non-retired) rows for a domain in stable id
-// order — the read side used by pickers and registry screens. Runs inside the
-// caller's RLS-scoped transaction.
+// ListActive returns live rows in stable id order, inside the RLS-scoped tx.
 func ListActive(ctx context.Context, tx db.Tx, d Domain) ([]Row, error) {
 	t := target(d)
 	if t.from == "" {
@@ -122,9 +113,8 @@ func ListActive(ctx context.Context, tx db.Tx, d Domain) ([]Row, error) {
 	return out, rows.Err()
 }
 
-// LatestConflicts returns the conflicts from the most recent conflict report
-// for a domain — the review queue. Conflicts are immutable evidence in the
-// append-only report, so re-importing does not erase an unresolved decision.
+// LatestConflicts is the review queue, read from the latest conflict report;
+// reports are append-only, so a re-import never erases an unresolved decision.
 func LatestConflicts(ctx context.Context, tx db.Tx, saccoID int64, d Domain) ([]Conflict, error) {
 	var notes *string
 	err := tx.QueryRow(ctx,

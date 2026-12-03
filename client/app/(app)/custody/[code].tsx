@@ -1,10 +1,6 @@
-// Exemplar B — WRITE-HEAVY / offline custody capture. Flash builder clones this
-// for one-action forms. The event is queued via capture() (outbox), NEVER by
-// calling POST /v1/events directly — that would break the offline guarantee.
-//
-// The form set follows the caller's role: a vehicle crew sees the hand-over
-// and the journey, a depot handler the counter work. The screen never offers
-// an event the server's role matrix would refuse.
+// Custody capture: the event is queued via capture() (outbox), never POSTed
+// directly, and the role decides which forms are offered — the screen never
+// offers an event the server's role matrix would refuse.
 import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -28,19 +24,14 @@ export default function CustodyCaptureScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // One form per action the role may originate (ANCHOR §9 "one-action
-  // simplicity"): a crew member sees the handover and the journey, a depot
-  // handler sees the counter work.
+  // One form per action the role may originate (ANCHOR §9).
   const forms = formsForRole(role);
   const effective = forms.some((f) => f.type === selected) ? selected : forms[0]?.type;
   const form = forms.find((f) => f.type === effective);
 
-  // The registry lookups follow the EFFECTIVE form, never the raw selection:
-  // the selection may name an event this role cannot originate, and a picker
-  // must never load for a form the user will not see.
+  // Registry lookups follow the EFFECTIVE form, never the raw selection.
   const hasVehicleField = !!form?.fields.some((f) => f.key === 'vehicle_id');
-  // `depot` is one of our depots for the counter forms, but in_transit's
-  // `depot` is a route-stage label on the journey — that one stays free text.
+  // in_transit's `depot` is a route-stage label, so it stays free text.
   const usesDepotPicker =
     form !== undefined && form.type !== 'in_transit' && form.fields.some((f) => f.key === 'depot');
 
@@ -51,11 +42,8 @@ export default function CustodyCaptureScreen() {
     label: [v.plate, v.capacity_kg ? `${v.capacity_kg} kg` : ''].filter(Boolean).join(' · ') || `Vehicle ${v.id}`,
   }));
 
-  // Depot mirror for the counter forms: the depot name is both the label and
-  // the value, because the custody payload carries the depot's name. While the
-  // registry is still empty the field falls back to free text — the server
-  // accepts any depot name until the registry is imported, so an un-imported
-  // registry must not strand the counter.
+  // Depot mirror: the name is both label and value, because the custody payload
+  // carries the depot's name. An empty registry falls back to free text.
   const depotsQuery = useQuery({ queryKey: ['registry-depots'], queryFn: endpoints.getDepots, enabled: usesDepotPicker });
   const depotOptions: SelectOption[] = (depotsQuery.data ?? []).map((d) => ({
     value: d.name ?? '',
@@ -87,8 +75,7 @@ export default function CustodyCaptureScreen() {
     }
   }
 
-  // Customers never originate custody events (ANCHOR §8): the screen refuses
-  // before the API has to.
+  // Customers never originate custody events (ANCHOR §8).
   if (role === 'customer' || role === 'sender' || role === 'recipient') {
     return (
       <Screen title={`Record custody — ${code}`} onBack={() => router.back()} testID="custody-capture">
@@ -150,10 +137,7 @@ export default function CustodyCaptureScreen() {
                 />
               );
             }
-            // The depot is picked from our own depot registry: a free-text
-            // depot name would not match the server's depot records. An empty
-            // registry keeps the free-text field, because the server accepts
-            // any name until the registry is imported.
+            // Depot from our registry; free text only while the registry is empty.
             if (field.key === 'depot' && usesDepotPicker && depotOptions.length > 0) {
               return (
                 <SelectField

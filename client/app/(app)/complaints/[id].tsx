@@ -1,15 +1,7 @@
-// Complaint ticket detail.
-//
-// Customers see the read-only ticket they raised. Staff see the same ticket
-// with the workflow actions: the parcel ops manager delegates it to a depot
-// handler, the assignee responds and closes it (ANCHOR §13 vi, §17 D7). Staff
-// also get the customer's contact and a link to the parcel, because the depot
-// handler works the ticket locally against the parcel's custody trail.
-//
-// The panels are gated on the ticket status the same way the server gates the
-// transitions (complaint.Transition is forward-only: assign on open/assigned,
-// respond on assigned, close on responded). Hiding a button the server would
-// reject keeps the screen honest; the server remains the control.
+// Complaint ticket detail. Customers see their own ticket read-only; staff get
+// the workflow actions, gated on the status so only transitions the server's
+// forward-only machine permits (open/assigned → assigned → responded → closed)
+// are offered.
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -44,8 +36,7 @@ export default function ComplaintDetailScreen() {
   const isOps = role === 'parcel_ops_manager';
   const isStaff = isOps || role === 'depot_handler';
 
-  // Customers read through the "my" endpoint (own ticket only); staff read
-  // through the ops endpoint, which scopes the ticket by role.
+  // Customers read the "my" endpoint; staff the ops endpoint, scoped by role.
   const customerQuery = useComplaint(id, !isStaff);
   const staffQuery = useStaffComplaint(id, isStaff);
   const { data, isLoading, isError, refetch } = isStaff ? staffQuery : customerQuery;
@@ -56,8 +47,7 @@ export default function ComplaintDetailScreen() {
   const [response, setResponse] = React.useState('');
   const [resolution, setResolution] = React.useState('');
 
-  // The handler a ticket sits with is the effective selection; a chip the
-  // manager taps overrides it until the ticket is saved.
+  // The manager's chip overrides the current handler until the ticket is saved.
   const assignee = picked ?? (data?.assigned_to ? String(data.assigned_to) : null);
 
   const status = data?.status;
@@ -127,8 +117,7 @@ export default function ComplaintDetailScreen() {
             {data.resolution ? <DataRow label="Resolution" value={data.resolution} /> : null}
           </Card>
 
-          {/* The parcel is the evidence a complaint is worked against: its
-              custody trail says whether the parcel ever reached the depot. */}
+          {/* The parcel's custody trail is the evidence a complaint is worked against. */}
           {isStaff ? (
             <SecondaryButton
               title="Open parcel"

@@ -1,11 +1,7 @@
 //go:build integration
 
-// Integration tests exercise the REAL router (NewRouter) in-process against a
-// dedicated tracparc_test database via httptest — no network, no divergent
-// "test routes". The database must be freshly migrated + seeded from
-// tests/fixtures/seed.sql (see tests/README.md and the root Makefile's
-// test-integration target). Build tag `integration` keeps these out of the
-// normal `go test ./...` unit run.
+// Integration tests drive the REAL router in-process against a migrated and
+// seeded tracparc_test; the build tag keeps them out of `go test ./...`.
 package main
 
 import (
@@ -77,10 +73,8 @@ func opsHeaders() map[string]string {
 	return map[string]string{"X-User-Id": "1", "X-Sacco-Id": "1", "X-Role": "parcel_ops_manager"}
 }
 
-// customerHeaders are the DevAuth headers for the seeded CUSTOMER (Grace).
-// The role is 'customer' (D17): one person sends AND receives, so there is
-// no separate 'sender' role any more — 'sender' survives only as a derived
-// per-parcel label.
+// customerHeaders are the DevAuth headers for the seeded customer (Grace): one
+// person sends and receives, so "sender" is only a derived per-parcel label.
 func customerHeaders() map[string]string {
 	return map[string]string{"X-User-Id": "3", "X-Sacco-Id": "1", "X-Role": "customer"}
 }
@@ -113,8 +107,7 @@ func TestIntegration_AuthOTPRequest(t *testing.T) {
 func TestIntegration_ParcelLifecycle(t *testing.T) {
 	h := newTestRouter()
 
-	// Register a parcel (ops manager) — the server also appends the
-	// registered custody event, so public tracking works immediately.
+	// The server also appends the registered event, so tracking works at once.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/parcels", map[string]any{
 		"route_id":        1,
 		"sender_name":     "Grace Wanjiru",
@@ -134,7 +127,6 @@ func TestIntegration_ParcelLifecycle(t *testing.T) {
 		t.Fatalf("register id = %v", body["id"])
 	}
 
-	// Staff read sees the numeric id and the actor-bearing timeline.
 	code, body = doJSON(t, h, http.MethodGet, "/v1/parcels/"+parcelCode, nil, opsHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("get parcel = %d %v", code, body)
@@ -160,7 +152,6 @@ func TestIntegration_ParcelLifecycle(t *testing.T) {
 func TestIntegration_RoleGates(t *testing.T) {
 	h := newTestRouter()
 
-	// Crew may post positions.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/positions", map[string]any{
 		"positions": []any{
 			map[string]any{"vehicle_id": 1, "lat": -1.29, "lon": 36.82, "recorded_at": "2026-11-18T10:00:00Z"},
@@ -170,7 +161,6 @@ func TestIntegration_RoleGates(t *testing.T) {
 		t.Fatalf("positions by crew = %d %v", code, body)
 	}
 
-	// Sender may NOT post positions (403).
 	code, body = doJSON(t, h, http.MethodPost, "/v1/positions", map[string]any{
 		"positions": []any{
 			map[string]any{"vehicle_id": 1, "lat": -1.29, "lon": 36.82, "recorded_at": "2026-11-18T10:01:00Z"},
@@ -180,7 +170,6 @@ func TestIntegration_RoleGates(t *testing.T) {
 		t.Fatalf("positions by sender = %d %v", code, body)
 	}
 
-	// Sender may NOT read CRM (403); observer MAY read analytics (200).
 	code, _ = doJSON(t, h, http.MethodGet, "/v1/crm/tiers", nil, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("crm by sender = %d", code)
@@ -200,8 +189,7 @@ func TestIntegration_Unauthenticated(t *testing.T) {
 	}
 }
 
-// activeConfigRows reads the live mirror through the same endpoint the client
-// pickers use, so these tests assert what downstream code actually sees.
+// activeConfigRows reads through the same picker endpoint the client uses.
 func activeConfigRows(t *testing.T, h http.Handler, domain string) []any {
 	t.Helper()
 	code, body := doJSON(t, h, http.MethodGet, "/v1/config/"+domain, nil, opsHeaders())
@@ -215,8 +203,7 @@ func activeConfigRows(t *testing.T, h http.Handler, domain string) []any {
 	return rows
 }
 
-// configRowValue finds one row by all of its identifying fields (string
-// comparison) and returns the requested field.
+// configRowValue finds one row by all its identifying fields.
 func configRowValue(t *testing.T, rows []any, match map[string]string, field string) string {
 	t.Helper()
 	for _, raw := range rows {
@@ -243,9 +230,8 @@ func configRowValue(t *testing.T, rows []any, match map[string]string, field str
 func TestIntegration_ManualConfigRateEdit(t *testing.T) {
 	h := newTestRouter()
 
-	// ValidateAll enforces D1 completeness within the submitted batch, so
-	// editing one cell means resubmitting the whole Kisumu destination grid.
-	// Restore the seeded fee afterwards so other tests still see 450.
+	// D1 completeness is per batch: editing one cell resubmits the whole Kisumu
+	// grid. Restore the seed afterwards so other tests still see 450.
 	t.Cleanup(func() {
 		restore := map[string]any{"rows": []map[string]string{
 			{"destination": "Kisumu", "size_class": "small", "fee": "450"},
@@ -283,8 +269,6 @@ func TestIntegration_ManualConfigRateEdit(t *testing.T) {
 func TestIntegration_ManualConfigRouteEdit(t *testing.T) {
 	h := newTestRouter()
 
-	// Seed route 1 is Nairobi -> Kisumu with ["Nakuru","Kericho"]; add the
-	// final stage and put it back when the test finishes.
 	t.Cleanup(func() {
 		code, body := doJSON(t, h, http.MethodPut, "/v1/config/routes", map[string]any{
 			"rows": []map[string]string{{
@@ -357,12 +341,9 @@ func TestIntegration_ManualConfigInvalidRate(t *testing.T) {
 	}
 }
 
-// unretireConfig restores a retired seed row directly in tracparc_test. There
-// is deliberately no un-retire endpoint (D2 makes retirement terminal through
-// the API), so cleanup must reset retired_at in the DB. Doing it here rather
-// than re-PUTting the row matters: PUT sees no active key and would INSERT a
-// new id while the retired seed row stayed as history, and other tests still
-// reference the original ids (parcel registration uses route_id=1).
+// unretireConfig resets retired_at directly: there is no un-retire endpoint
+// (D2). Re-PUTting would INSERT a new id while the retired seed row stayed, and
+// other tests reference the original ids (registration uses route_id=1).
 func unretireConfig(t *testing.T, table, predicate string, args ...any) {
 	t.Helper()
 	ctx := context.Background()
@@ -377,8 +358,7 @@ func unretireConfig(t *testing.T, table, predicate string, args ...any) {
 	}
 }
 
-// rateRowsByDestination reads the quoted grid through the client's /v1/rates
-// endpoint, grouped by destination, so assertions describe what dispatch sees.
+// rateRowsByDestination reads the quoted grid the way dispatch sees it.
 func rateRowsByDestination(t *testing.T, h http.Handler) map[string][]map[string]any {
 	t.Helper()
 	code, body := doJSON(t, h, http.MethodGet, "/v1/rates", nil, opsHeaders())
@@ -430,8 +410,8 @@ func TestIntegration_RetireConfigRoute(t *testing.T) {
 func TestIntegration_RetireConfigOneRateCellRejected(t *testing.T) {
 	h := newTestRouter()
 
-	// D1: taking out one cell would leave Kisumu unquotable, so the whole
-	// request must be rejected before any UPDATE runs.
+	// D1: removing one cell would leave Kisumu unquotable, so the request is
+	// rejected before any UPDATE runs.
 	code, body := doJSON(t, h, http.MethodPost, "/v1/config/rates/retire", map[string]any{
 		"rows": []map[string]string{{"destination": "Kisumu", "size_class": "small"}},
 	}, opsHeaders())
@@ -449,8 +429,7 @@ func TestIntegration_RetireConfigOneRateCellRejected(t *testing.T) {
 func TestIntegration_RetireConfigRateDestination(t *testing.T) {
 	h := newTestRouter()
 
-	// A second complete destination proves the retire is scoped to one grid:
-	// after Kisumu is removed, Mombasa must still quote all three sizes (D1).
+	// A second complete destination proves the retire stays scoped to one grid (D1).
 	code, body := doJSON(t, h, http.MethodPut, "/v1/config/rates", map[string]any{
 		"rows": []map[string]string{
 			{"destination": "Mombasa", "size_class": "small", "fee": "400"},
@@ -463,9 +442,8 @@ func TestIntegration_RetireConfigRateDestination(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		unretireConfig(t, "price_rates", "destination=$1", "Kisumu")
-		// Mombasa was created by this test, not seeded: removing it is safe.
-		// Seed rows are only ever un-retired (D2); this row has no custody
-		// references because rates are quoted, never stored on an event.
+		// Mombasa was created by this test, not seeded, so deleting it is safe; seed
+		// rows are only ever un-retired (D2).
 		err := db.WithTx(context.Background(), testPool, 1, func(tx db.Tx) error {
 			_, err := tx.Exec(context.Background(),
 				`DELETE FROM price_rates WHERE sacco_id=1 AND destination='Mombasa'`)

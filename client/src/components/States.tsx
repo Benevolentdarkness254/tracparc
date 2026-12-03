@@ -1,6 +1,4 @@
-// Full-width empty/error/loading states. Centered icon + headline + body + one
-// action, so every list has a deliberate zero/data-failure/fetching treatment.
-// Colors from useTheme(); icons are MaterialCommunityIcons per the design system.
+// Full-width empty/error/loading states: icon, headline, body, one action.
 import React from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

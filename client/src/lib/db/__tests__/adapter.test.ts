@@ -1,9 +1,7 @@
-// Adapter smoke test (framework §5: REQUIRED before any bulk screen work).
-// The expo-sqlite module is mocked with a node:sqlite-backed fake so the REAL
-// outbox engines run through the adapter wrapper. This verifies the wrapper's
-// contract — schema creation, get/all/run, null/undefined normalization —
-// against real SQL execution. The native expo-sqlite behavior itself is
-// verified on-device in Phase 6 (kill-app/relaunch acceptance).
+// Adapter smoke test (framework §5). expo-sqlite is mocked with a node:sqlite-backed
+// fake so the REAL outbox engines run through the adapter wrapper: schema creation,
+// get/all/run and null/undefined normalization against real SQL execution. The native
+// expo-sqlite behaviour itself is verified on-device (kill-app/relaunch acceptance).
 import { capture, drain, type OutboxRow } from '../../../../outbox';
 import { captureGps } from '../../../../gps_outbox';
 import { openAppDatabase } from '../adapter';
@@ -18,9 +16,7 @@ jest.mock('expo-sqlite', () => ({
       prepareSync: (sql: string) => {
         const stmt = db.prepare(sql);
         return {
-          // Execute once per call, exactly like expo's executeSync. stmt.all
-          // works for SELECT, INSERT and INSERT…RETURNING alike; the engines
-          // never read changes/lastInsertRowId, so those are inert.
+          // Execute once per call like expo's executeSync; changes/lastInsertRowId are inert.
           executeSync: (...params: unknown[]) => {
             const rows = stmt.all(...(params as []));
             return {

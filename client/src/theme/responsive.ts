@@ -1,8 +1,6 @@
-// Device-responsive layout primitives for the Operations Enterprise system.
-// DESIGN.md §Layout: Mobile <640, Tablet 640–1024, Desktop >1024, 12-column
-// grid, 16px gutters, 24px outer margin on desk / 16px on mobile. Screens use
-// these helpers instead of sprinkling Platform.OS checks: a tablet (or a wide
-// phone in landscape) gets the desk layout on BOTH platforms.
+// Device-responsive layout primitives (DESIGN.md §Layout): mobile <640, tablet 640–1024,
+// desktop >1024, 12-column grid, 16px gutters. Use these instead of Platform.OS checks —
+// a tablet (or a wide phone in landscape) gets the desk layout on BOTH platforms.
 import { useWindowDimensions } from 'react-native';
 import { spacing, type, fonts } from './tokens';
 
@@ -23,15 +21,10 @@ export interface ResponsiveLayout {
   isMobile: boolean;
   isTablet: boolean;
   isDesktop: boolean;
-  /** Number of content columns: 1 on mobile, 2 on tablet, 3 on desktop. */
   columns: 1 | 2 | 3;
-  /** Gap between grid columns. */
   gutter: number;
-  /** Page-side margin. */
   outerMargin: number;
-  /** Max content width on desktop (centred); undefined = fill. */
   contentMaxWidth: number | undefined;
-  /** headline-xl drops from 32 to 26 on mobile. */
   displayType: { fontFamily: string; fontSize: number; lineHeight: number; letterSpacing?: number };
 }
 
@@ -57,7 +50,6 @@ export function useResponsive(): ResponsiveLayout {
   };
 }
 
-/** Pick a value per breakpoint without repeating ternaries at call sites. */
 export function responsiveValue<T>(
   layout: ResponsiveLayout,
   values: { mobile: T; tablet?: T; desktop?: T },

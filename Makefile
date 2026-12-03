@@ -64,6 +64,12 @@ db-test-reset:
 	$(MIGRATE) -path $(MIGRATIONS) -database "$(TEST_OWNER_URL)" up
 	psql "$(TEST_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(SEED)
 	psql "$(TEST_OWNER_URL)" -v ON_ERROR_STOP=1 -f $(DEMO_CREDENTIALS)
+	@# A Bruno run rotates the refresh token and writes it back into the
+	@# environment file, so the env drifts from the fixture. Put the seeded
+	@# token back, or the next run starts with a spent credential.
+	@for f in bruno/environments/*.bru; do \
+		sed -i 's|^  refresh_token: .*|  refresh_token: test-refresh-amina-0001|' "$$f"; \
+	done
 
 db-test-migrate:
 	$(MIGRATE) -path $(MIGRATIONS) -database "$(TEST_OWNER_URL)" up
@@ -143,7 +149,8 @@ demo-up: db-demo-ensure
 	@sleep 25
 	@echo ""
 	@echo "API  : http://$(LAN_IP):$(DEMO_API_PORT)  (health: /healthz)"
-	@echo "Web  : http://$(LAN_IP):$(DEMO_WEB_PORT)"
+	@echo "Web  : http://localhost:$(DEMO_WEB_PORT)  (offline outbox needs localhost or HTTPS)"
+	@echo "       LAN access needs an HTTPS tunnel; http://$(LAN_IP):$(DEMO_WEB_PORT) cannot save offline"
 	@echo "Admin: +254700000006 / $(DEMO_PASSWORD)   (tech_admin)"
 	@echo "Logs : $(DEMO_LOG_DIR)/demo-api.log · demo-web.log"
 

@@ -1,6 +1,5 @@
-// Pure theme-mode state. Resolution (system -> light/dark) and persistence are
-// handled by ThemeProvider; this store only holds the user's chosen mode so any
-// component (e.g. a settings toggle) can read/write it without prop drilling.
+// Theme-mode state only: resolution (system -> light/dark) and persistence live in
+// ThemeProvider; this lets any component read/write the mode without prop drilling.
 import { create } from 'zustand';
 import type { ThemeMode } from './tokens';
 

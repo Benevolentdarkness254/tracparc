@@ -1,10 +1,5 @@
-// Report a technical issue.
-//
-// An issue report is NOT a custody record: it never enters the parcel event
-// log and it does not change any parcel. It goes to the technical
-// administrators of the SACCO, who read it from the admin side. There is no
-// offline queue for it — a support report that sits silently on a device for
-// days is worse than one the user was told failed.
+// Report a technical issue — not a custody record, and not queued offline: a
+// support report that sits silently on a device is worse than a visible failure.
 import React, { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';

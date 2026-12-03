@@ -1,12 +1,6 @@
-// Accept a staff invitation (D19), in two steps on one screen.
-//
-// A SACCO role is operational authority, so it is never self-served: the token
-// comes from an ops manager or TracPrac's tech admin, and the code is sent to
-// the INVITATION's phone. Holding a forwarded link is therefore not enough —
-// whoever can read that phone can accept, nobody else.
-//
-// The token is read from the link (?token=…) and kept in the URL, so a reload
-// or a pasted link behaves the same. It is a capability, not a secret to type.
+// Accept a staff invitation (D19): the token is a capability read from the link
+// (?token=…), and the code goes to the INVITATION's phone — a forwarded link
+// alone is not enough.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -14,6 +8,7 @@ import { Screen, FormField, PrimaryButton, Snackbar, SecondaryButton } from '../
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { spacing, type } from '../../src/theme/tokens';
 import { acceptInvitation, requestInvitationOtp } from '../../src/lib/api/onboarding';
+import { getMyCredentials } from '../../src/lib/api/auth';
 import { apiErrorMessage } from '../../src/lib/api/client';
 import { roleLabel } from '../../src/lib/roleLabels';
 
@@ -61,7 +56,17 @@ export default function StaffAccept() {
     setError(null);
     try {
       await acceptInvitation(token, code);
-      // The root gate routes an authenticated session; nothing else to do here.
+      // The invitation is accepted and the session is live. A first-time
+      // staff member has no password, and the fresh `suv` from the
+      // acceptance allows setting one; a returning member already has one.
+      let needsPassword = false;
+      try {
+        const status = await getMyCredentials();
+        needsPassword = !status.password_set;
+      } catch {
+        needsPassword = false; // never block the join on this lookup
+      }
+      router.replace(needsPassword ? '/set-password' : '/');
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {

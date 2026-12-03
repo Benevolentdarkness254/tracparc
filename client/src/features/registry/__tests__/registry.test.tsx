@@ -1,7 +1,4 @@
-// Packet S14 — registry administration screens (RNTL + jest.mock endpoints,
-// NO MSW). Clone of the S08 read-screen test pattern; flash-list is flattened to
-// a View because it relies on native layout measurement. Every fireEvent is
-// awaited (RNTL v14 + React 19) and queries come from the render result.
+// Registry administration screens: state, conflicts, import, history and routes.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import RegistryIndexScreen from '../../../../app/(app)/registry/index';
@@ -52,7 +49,7 @@ jest.mock('../../../lib/api/endpoints', () => ({
   },
 }));
 
-// The screens select identity.role via the zustand hook; emulate that selector.
+// The screens select identity.role via the zustand hook.
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
 const mockedGetConfigState = endpoints.getConfigState as jest.Mock;
@@ -143,9 +140,8 @@ it('renders state rows with mode and stale chips for an ops role', async () => {
   expect(view.getByTestId('registry-routes')).toBeTruthy();
   await fireEvent.press(view.getByTestId('registry-routes'));
   expect(mockPush).toHaveBeenCalledWith('/registry/routes');
-  // The review queue count is the label of an Expo UI native Button. Expo's
-  // native label isn't an RN <Text> node, so assert its accessible name (set on
-  // the Host) rather than querying by text.
+  // Expo UI's native label is not an RN <Text> node, so assert its accessible
+  // name (set on the Host) rather than querying by text.
   await waitFor(() => expect(view.getByLabelText('Review queue (1)')).toBeTruthy());
 });
 
@@ -164,8 +160,6 @@ it('renders conflict queue entries and rows', async () => {
   await waitFor(() => expect(view.getByTestId('conflicts-entry-routes')).toBeTruthy());
   expect(view.getByTestId('conflict-row-0')).toBeTruthy();
   expect(view.getByText('name mismatch')).toBeTruthy();
-  // The row is an object of the source fields; the reviewer sees the
-  // identifying ones joined, not "[object Object]".
   expect(view.getByText(/Existing: Old route/)).toBeTruthy();
   expect(view.getByText(/Incoming: New route/)).toBeTruthy();
 });

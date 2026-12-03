@@ -1,12 +1,6 @@
-// Staff parcels — the depot counter queue and the crew's on-board load.
-//
-// One screen, two audiences, because the role decides the scope (ANCHOR §8):
-//   • vehicle crew — the parcels on the vehicle they drive. They hand parcels
-//     over and record the journey; they never create a parcel.
-//   • depot handler — the parcels waiting at the counter (price, payment, ID
-//     still to do) and the ones that arrived waiting for the owner's release
-//     code. They register new parcels.
-// The server scopes both lists; this screen never widens them.
+// Staff parcels — one screen, two audiences (ANCHOR §8): the crew's on-board
+// load, or the depot counter queue. The server scopes both lists; the screen
+// never widens them.
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -32,11 +26,10 @@ export default function StaffParcelsScreen() {
   const router = useRouter();
   const role = useAuthStore((s) => s.identity?.role);
   const isCrew = role === 'vehicle_crew';
-  // Loading a vehicle is the depot counter's hand-over, so the crew never
-  // sees the action that dispatches parcels onto a vehicle.
+  // Loading a vehicle is the depot's hand-over, so the crew never sees it.
   const isDepot = role === 'depot_handler' || role === 'parcel_ops_manager';
 
-  // One hook per audience, both mounted: the disabled one never fires.
+  // Both hooks mounted; the disabled one never fires.
   const vehicle = useVehicleParcels(isCrew);
   const depot = useDepotParcels(!isCrew);
   const query = isCrew ? vehicle : depot;
@@ -78,12 +71,10 @@ export default function StaffParcelsScreen() {
   const emptyMessage = isCrew
     ? 'Parcels handed to your vehicle by depot staff appear here.'
     : 'Parcels waiting at the counter or arrived for release appear here.';
-  // The roster decides which vehicle a crew member drives (ANCHOR D12): with no
-  // truck there is no load to work on, and the reason is the depot's to fix.
+  // The roster decides the crew member's vehicle (D12); no truck, no load.
   const noVehicle = isCrew && vehicle.data != null && vehicle.data.vehicle_id == null;
 
-  // The crew's own position feeds the tracking map. The fix is queued on the
-  // device (offline-first) and flushed by the sync run that follows it.
+  // The position fix is queued offline, then flushed by the sync run.
   const position = useVehiclePosition(isCrew ? vehicle.data?.vehicle_id : null);
   const runSync = useSyncStore((s) => s.run);
 

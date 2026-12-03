@@ -1,15 +1,7 @@
-// Choose a SACCO (D18). The public directory is the first screen of customer
-// onboarding: a visitor who found TracPrac through a counter QR code, a shared
-// link or a search result lands here and picks the SACCO they are dealing with.
-//
-// Nothing here needs a session — the server exposes only the published profile
-// (name, slug, tagline, contact phone) through an anonymous door. A SACCO that
-// switched `public_signup` off is shown but cannot be chosen, so a customer is
-// never invited into a form the server will refuse.
-//
-// The screen also serves a SIGNED-IN customer, who is usually here to add a
-// second SACCO rather than to create an account: tapping joins them directly
-// (POST /v1/my/join-sacco) instead of sending them through signup again.
+// Choose a SACCO (D18): the public directory needs no session and exposes only
+// the published profile. A SACCO that switched `public_signup` off is shown but
+// cannot be chosen. A signed-in customer joins directly instead of signing up
+// again.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -44,8 +36,7 @@ export default function SaccosScreen() {
   async function choose(saccoId: number, name: string, publicSignup: boolean) {
     if (!publicSignup) return;
     setError(null);
-    // Already a member? The door answers created:false and the account screen
-    // is the honest place to say so.
+    // Already a member: the server answers created:false.
     if (signedInCustomer) {
       try {
         const result = await join.mutateAsync(saccoId);

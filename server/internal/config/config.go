@@ -6,50 +6,31 @@ import (
 	"strconv"
 )
 
-// Config holds the runtime settings the API server needs, read from the
-// environment at startup so the same binary works in local, staging and
-// production setups without recompiling.
+// Config holds runtime settings read from the environment at startup.
 type Config struct {
-	DatabaseURL string // Postgres connection URL (e.g. postgres://user:pass@host/db)
-	HTTPAddr    string // address the HTTP server listens on (e.g. ":8080")
-	DevAuth     bool   // when true, identity comes from a trusted header instead of real auth — dev/test only
-	// NotifyDatabaseURL is the maintenance-role connection the notification
-	// dispatcher uses (§6.5): it must see EVERY tenant's pending rows, which
-	// the RLS-scoped app role cannot. Empty disables the dispatcher.
+	DatabaseURL string
+	HTTPAddr    string
+	DevAuth     bool // identity from a trusted header; dev/test only
+	// NotifyDatabaseURL is the maintenance-role connection the dispatcher uses:
+	// it must see every tenant's pending rows, which RLS hides from the app role.
 	NotifyDatabaseURL string
-	// JWTSecret signs the OTP-issued access tokens. Required unless DevAuth
-	// is on; validated here so a misconfigured production deploy fails at
-	// startup, not on the first login.
+	// JWTSecret signs access tokens; required unless DevAuth is on.
 	JWTSecret string
-	// Registry sourcing (ANCHOR §13 module ii). APIAdapter pulls read-only from
-	// RegistryAPIURL (the fictional pilot registry in demo/pilot-registry);
-	// FileImporter reads per-domain CSVs from RegistryCSVDir. Empty values
-	// disable that adapter at request time (the endpoint reports it clearly).
+	// Registry sourcing: API pulls read-only from RegistryAPIURL, CSV reads
+	// per-domain files from RegistryCSVDir.
 	RegistryAPIURL string
 	RegistryAPIKey string // optional X-Registry-Key shared secret
-	RegistryCSVDir string // directory holding {domain}.csv files
-	// DisableRateLimit turns off the per-IP/per-route in-memory limiter.
-	// It is a test/CI-only escape hatch: automated suites and load tests
-	// fire far more than 5 OTPs a minute from one IP and would otherwise
-	// be 429'd. Production leaves this false; the dedicated K6 rate-limit
-	// scenario runs with it off so the limiter itself is still exercised.
+	RegistryCSVDir string
+	// DisableRateLimit is a test/CI-only escape hatch for the per-IP limiter.
 	DisableRateLimit bool
-	// ExposeOTP logs the plaintext OTP code on issue. It exists ONLY for
-	// manual device/Expo-Go testing against a production-auth (DEV_AUTH=false)
-	// server, where there is no SMS gateway yet to deliver the code. It must
-	// never be enabled in a real deployment — Load() emits a loud warning
-	// when it is on. The normal production path sends the code via SMS and
-	// the plaintext never touches the log.
+	// ExposeOTP logs the plaintext OTP for manual device testing; never enable
+	// it in a real deployment — Load() warns loudly when on.
 	ExposeOTP bool
-	// ReauthMaxAgeDays caps how long a password-authenticated session stays
-	// trusted before the user must complete an OTP re-verification (D10).
-	// Defaults to 30 days; TRACPARC_REAUTH_MAX_AGE_DAYS overrides it.
+	// ReauthMaxAgeDays caps trust of a password session before OTP re-verification.
 	ReauthMaxAgeDays int
 }
 
-// reauthMaxAgeDays reads TRACPARC_REAUTH_MAX_AGE_DAYS; any missing or
-// invalid value falls back to 30 days (D10) rather than failing startup —
-// an auth cadence knob must never lock operators out of the server.
+// reauthMaxAgeDays falls back to 30 (D10) rather than failing startup.
 func reauthMaxAgeDays() int {
 	const fallback = 30
 	v := os.Getenv("TRACPARC_REAUTH_MAX_AGE_DAYS")
@@ -63,15 +44,12 @@ func reauthMaxAgeDays() int {
 	return n
 }
 
-// Load reads configuration from TRACPARC_* environment variables and validates
-// that the required values are present. It is called once at startup; a missing
-// database URL is a hard error because the server cannot do anything without it.
+// Load reads TRACPARC_* env vars and fails fast when required values are missing.
 func Load() (Config, error) {
 	c := Config{
 		DatabaseURL: os.Getenv("TRACPARC_DATABASE_URL"),
 		HTTPAddr:    os.Getenv("TRACPARC_HTTP_ADDR"),
-		// Anything other than the exact string "true" keeps DevAuth off,
-		// so leaving the variable unset is safe in production.
+		// Only the exact string "true" enables DevAuth, so unset is safe in production.
 		DevAuth:           os.Getenv("TRACPARC_DEV_AUTH") == "true",
 		NotifyDatabaseURL: os.Getenv("TRACPARC_NOTIFY_DATABASE_URL"),
 		JWTSecret:         os.Getenv("TRACPARC_JWT_SECRET"),
@@ -82,18 +60,12 @@ func Load() (Config, error) {
 		ExposeOTP:         os.Getenv("TRACPARC_EXPOSE_OTP") == "true",
 		ReauthMaxAgeDays:  reauthMaxAgeDays(),
 	}
-	// The server has no purpose without the database, so fail fast rather
-	// than starting up and erroring on every request.
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL is required")
 	}
-	// Real identity needs a signing key. DevAuth is the only configuration
-	// allowed to run without one — and it must never be on in production.
 	if c.JWTSecret == "" && !c.DevAuth {
 		return c, fmt.Errorf("TRACPARC_JWT_SECRET is required unless TRACPARC_DEV_AUTH=true")
 	}
-	// A listen address is optional: default to :8080 (all interfaces) so
-	// the server is reachable by default in containers and local runs.
 	if c.HTTPAddr == "" {
 		c.HTTPAddr = ":8080"
 	}

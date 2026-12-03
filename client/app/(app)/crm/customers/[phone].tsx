@@ -1,5 +1,5 @@
-// Packet S11 — customer 360 view. Every figure comes from the CRM read contract;
-// the tier/points ledger is append-only server data and is never edited here.
+// Customer 360 view: figures come from the CRM read contract; the tier/points
+// ledger is append-only server data, never edited here.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -29,7 +29,7 @@ export default function CrmCustomerScreen() {
   const { colors } = useTheme();
   const role = useAuthStore((s) => s.identity?.role);
   const isOps = role === CRM_OPS_ROLE;
-  // Non-ops roles get no request at all (empty phone keeps the query disabled).
+  // Non-ops roles get no request at all (an empty phone keeps the query disabled).
   const { data, isLoading, isError, refetch } = useCrmCustomer(isOps ? String(phone) : '');
 
   if (!isOps) {
@@ -70,7 +70,6 @@ export default function CrmCustomerScreen() {
       {isLoading ? (
         <LoadingState label="Loading customer…" testID="crm-customer-loading" />
       ) : isError || !data ? (
-        // testID="crm-customer" makes ErrorState derive `crm-customer-retry`.
         <ErrorState
           message="Could not load customer."
           onRetry={() => void refetch()}

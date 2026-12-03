@@ -1,15 +1,21 @@
-// The ONLY place in the app that touches expo-sqlite. Wraps its synchronous
-// API in the structural SqliteDatabase interface the outbox engines consume.
-//
-// Prepare–execute–finalize per call: the engines never reuse a statement
-// object across calls (they always inline db.prepare(sql).get/all/run), so
-// per-call lifecycle is semantically identical to node:sqlite and avoids
-// native statement-state bugs. Outbox volumes are small; the extra prepare
-// cost is negligible.
+// The ONLY place in the app that touches expo-sqlite: it wraps the sync API in the
+// structural SqliteDatabase interface the outbox engines consume (prepare–execute–finalize per call).
+import { Platform } from 'react-native';
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 import { SCHEMA } from '../../../outbox';
 import { GPS_SCHEMA } from '../../../gps_outbox';
 import type { SqliteDatabase, SqliteParam, SqliteStatement } from './types';
+
+// expo-sqlite's sync web API needs SharedArrayBuffer, absent in non-isolated LAN http:// pages.
+function assertWebStorageAvailable() {
+  if (Platform.OS !== 'web') return;
+  const insecure = typeof window !== 'undefined' && !window.isSecureContext;
+  if (insecure || typeof SharedArrayBuffer === 'undefined') {
+    throw new Error(
+      'Offline saving needs a secure browser context. Open TracPrac at http://localhost:8082 or over HTTPS — a LAN http:// address cannot use the on-device database.',
+    );
+  }
+}
 
 function wrapStatement(db: SQLiteDatabase, sql: string): SqliteStatement {
   // node:sqlite binds undefined as NULL; expo-sqlite rejects it. Normalize.
@@ -54,9 +60,9 @@ export function wrapDatabase(db: SQLiteDatabase): SqliteDatabase {
   };
 }
 
-// One app database holds both outboxes plus the config cache (part of SCHEMA).
-// CREATE TABLE IF NOT EXISTS makes this idempotent across launches.
+// One DB holds both outboxes plus the config cache; CREATE TABLE IF NOT EXISTS is idempotent.
 export function openAppDatabase(name = 'tracparc.db'): SqliteDatabase {
+  assertWebStorageAvailable();
   const db = openDatabaseSync(name);
   db.execSync(SCHEMA);
   db.execSync(GPS_SCHEMA);

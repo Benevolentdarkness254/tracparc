@@ -1,8 +1,7 @@
 //go:build integration
 
-// Staff onboarding (D19): only an ops manager (own SACCO) or TracPrac's
-// tech_admin (any SACCO) may grant a SACCO role, and the grant is a
-// phone-bound invitation that still needs an OTP to accept.
+// Staff onboarding: only an ops manager (own SACCO) or TracPrac's tech_admin
+// (any SACCO) may grant a role, and the invitation still needs an OTP to accept.
 package main
 
 import (
@@ -37,9 +36,8 @@ func findInvitation(t *testing.T, list map[string]any, id int64) map[string]any 
 	return nil
 }
 
-// The whole ladder: an ops manager invites a depot handler, the invitee
-// proves the phone, accepts, works, and is retired — with the invitation and
-// membership rows kept as history.
+// The whole ladder: invite, prove the phone, accept, work, retire — the
+// invitation and membership rows are kept as history.
 func TestIntegration_StaffInvitationLifecycle(t *testing.T) {
 	dev := newTestRouter()
 	jwt := newOnboardingRouter(t)
@@ -92,7 +90,6 @@ func TestIntegration_StaffInvitationLifecycle(t *testing.T) {
 		t.Fatalf("accept returned no access token: %v", accepted)
 	}
 
-	// The new session is the staff role at the inviting SACCO.
 	code, memberships := doJSON(t, jwt, http.MethodGet, "/v1/my/memberships", nil,
 		map[string]string{"Authorization": "Bearer " + access})
 	if code != http.StatusOK {
@@ -125,7 +122,7 @@ func TestIntegration_StaffInvitationLifecycle(t *testing.T) {
 		t.Fatalf("membership provenance = source %q invitation %v", source, invitationID)
 	}
 
-	// A second acceptance is refused: the invitation is single-use.
+	// Single-use: a second acceptance is refused.
 	seedCode(t, phone, "111222", "invitation")
 	code, body := doJSON(t, jwt, http.MethodPost, "/v1/auth/staff/accept",
 		map[string]any{"token": token, "code": "111222"}, nil)
@@ -156,7 +153,7 @@ func TestIntegration_StaffInvitationLifecycle(t *testing.T) {
 }
 
 // Authority is a ladder: an ops manager grants only the roles below them and
-// only inside their own SACCO; a tech admin may grant any SACCO role anywhere.
+// only inside their SACCO; a tech admin may grant any SACCO role anywhere.
 func TestIntegration_StaffInvitationAuthorization(t *testing.T) {
 	dev := newTestRouter()
 
@@ -200,7 +197,6 @@ func TestIntegration_StaffInvitationAuthorization(t *testing.T) {
 		t.Fatalf("ops cross-SACCO invite = %d %v, want 403", code, body)
 	}
 
-	// One pending invitation per phone per SACCO.
 	dupPhone := freshPhone()
 	first := inviteStaff(t, dev, opsHeaders(), map[string]any{
 		"phone": dupPhone, "name": "First Invite", "role": "observer",
@@ -212,7 +208,6 @@ func TestIntegration_StaffInvitationAuthorization(t *testing.T) {
 		t.Fatalf("duplicate invitation = %d %v, want 409", code, body)
 	}
 
-	// Revoke is idempotent in effect but the second call has nothing to do.
 	firstID := int64(first["id"].(float64))
 	code, body = doJSON(t, dev, http.MethodPost,
 		fmt.Sprintf("/v1/admin/staff/invitations/%d/revoke", firstID), map[string]any{}, opsHeaders())
@@ -226,16 +221,15 @@ func TestIntegration_StaffInvitationAuthorization(t *testing.T) {
 	}
 }
 
-// D17's lock: a person may hold a STAFF role at only one SACCO. Joseph is
-// already crew at SACCO 1, so accepting a depot-handler invitation at SACCO 2
-// must be refused — a customer membership elsewhere would be fine.
+// A person may hold a STAFF role at only one SACCO: Joseph is already crew at
+// SACCO 1, so a depot-handler invitation at SACCO 2 is refused; a customer
+// membership elsewhere would be fine.
 func TestIntegration_StaffRoleLockedToOneSacco(t *testing.T) {
 	dev := newTestRouter()
 	jwt := newOnboardingRouter(t)
 
-	// A refused acceptance rolls its transaction back, so a pending row from
-	// an earlier run survives. Revoke it so the test is repeatable without a
-	// database reset.
+	// A refused acceptance rolls back, so a pending row from an earlier run
+	// survives; revoke it to keep the test repeatable without a DB reset.
 	ctx := context.Background()
 	_ = db.WithTx(ctx, testPool, 2, func(tx db.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -304,8 +298,8 @@ func TestIntegration_StaffInvitationUpgradesCustomer(t *testing.T) {
 	}
 }
 
-// The SACCO's public face is edited by its ops manager (or platform staff),
-// and the counter link is derived from the stable slug.
+// The ops manager edits the public face; the counter link derives from the
+// stable slug.
 func TestIntegration_SaccoProfileAndOnboardingLink(t *testing.T) {
 	dev := newTestRouter()
 
@@ -313,8 +307,8 @@ func TestIntegration_SaccoProfileAndOnboardingLink(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("get profile = %d %v", code, original)
 	}
-	// Restore the seed profile even if an assertion below fails: public
-	// signup is on for the other onboarding tests.
+	// Restore the seed profile even if an assertion fails: other onboarding tests
+	// need public signup on.
 	defer func() {
 		doJSON(t, dev, http.MethodPut, "/v1/admin/sacco/profile", map[string]any{
 			"name":          "Test Umoja Shuttle",
@@ -340,7 +334,6 @@ func TestIntegration_SaccoProfileAndOnboardingLink(t *testing.T) {
 		t.Fatalf("public_signup should be off: %v", updated)
 	}
 
-	// The anonymous profile reflects the edit immediately.
 	code, public := doJSON(t, dev, http.MethodGet, "/v1/saccos/test-umoja-shuttle", nil, nil)
 	if code != http.StatusOK {
 		t.Fatalf("public profile = %d %v", code, public)
@@ -357,13 +350,11 @@ func TestIntegration_SaccoProfileAndOnboardingLink(t *testing.T) {
 		t.Fatalf("onboarding path = %v", link["path"])
 	}
 
-	// The profile is staff-only.
 	code, _ = doJSON(t, dev, http.MethodGet, "/v1/admin/sacco/profile", nil, crewHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("crew profile = %d, want 403", code)
 	}
 
-	// Platform staff can read another SACCO by naming it.
 	code, other := doJSON(t, dev, http.MethodGet, "/v1/admin/sacco/profile?sacco_id=2", nil, techAdminHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("tech profile sacco 2 = %d %v", code, other)

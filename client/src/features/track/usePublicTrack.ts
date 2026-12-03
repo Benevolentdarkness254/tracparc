@@ -1,5 +1,4 @@
-// Public tracking hooks — no identity required. Two independent reads: the
-// stripped custody projection (status + timeline) and the location state.
+// Public tracking hooks — no identity required: status/timeline and location.
 import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 
@@ -17,10 +16,8 @@ export function usePublicTracking(code: string) {
     queryFn: () => endpoints.trackDetail(code),
     enabled: code.length > 0,
     retry: 1,
-    // The map is a live view: the crew posts GPS fixes every sync cycle, so
-    // the public tracking page must re-read the latest one instead of keeping
-    // the position it happened to load with. React Query stops the interval
-    // when the screen unmounts.
+    // Live map: poll so the page re-reads the newest fix; React Query clears
+    // the interval on unmount.
     refetchInterval: 15_000,
   });
 }

@@ -1,6 +1,4 @@
-// Outlined form field with a persistent label and inline error. Focus ring uses
-// the brand primary; error text uses the semantic error role. Colors come from
-// the resolved theme (useTheme) so dark mode stays correct.
+// Outlined field with persistent label and inline error; theme colours only.
 import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, Pressable, type KeyboardTypeOptions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -15,8 +13,7 @@ export interface FormFieldProps {
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
   secureTextEntry?: boolean;
-  // Opt-in eye toggle that reveals/hides the value. Only meaningful with
-  // secureTextEntry; kept opt-in so plain secure fields elsewhere are unaffected.
+  // Eye toggle; opt-in so plain secure fields elsewhere are unaffected.
   secureToggle?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   multiline?: boolean;

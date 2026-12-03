@@ -1,13 +1,6 @@
 package main
 
-// HTTP adapter for per-SACCO branding (ANCHOR §17 D9). All domain logic — shape,
-// validation and the retire-never-delete writes — lives in internal/branding;
-// this file only parses HTTP, calls the model inside a tenant-scoped transaction,
-// and maps errors to status codes.
-//
-//   GET  /v1/config/branding        — active branding (any authenticated role)
-//   PUT  /v1/config/branding        — set/replace branding (tech_admin / ops manager)
-//   POST /v1/config/branding/retire — retire branding → default theme (admins)
+// HTTP adapter for per-SACCO branding; domain logic lives in internal/branding.
 
 import (
 	"errors"
@@ -29,7 +22,7 @@ func getBranding(pool *db.Pool) gin.HandlerFunc {
 			return e
 		})
 		if err != nil {
-			// No active branding is the normal case → default theme, not an error.
+			// No active branding means the default theme, not an error.
 			if errors.Is(err, branding.ErrNotFound) {
 				c.JSON(http.StatusOK, branding.Branding{})
 				return

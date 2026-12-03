@@ -1,8 +1,5 @@
-// Packet S12 — ANALYTICS (ops + observer, read-only). Contract: GET /v1/analytics
-// (api.md §8). Every value here is a server-side aggregate; this screen never
-// mutates custody/complaints/config and has no date-range filter or charts lib.
-// The role gate mirrors the server's 403 (only ops managers + observers), so a
-// forbidden role sees a locked state instead of an unauthorised request.
+// Analytics (ops + observer, read-only): server-side aggregates only. The role
+// gate mirrors the server's 403 so a forbidden role never sends a request.
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import {
@@ -21,7 +18,7 @@ import { useAnalytics } from '../../src/features/analytics/useAnalytics';
 import { useAuthStore } from '../../src/lib/auth/authStore';
 import type { Analytics } from '../../src/lib/api/endpoints';
 
-// Rates arrive as 0..1 fractions from the API; charges are already in KES.
+// Rates arrive as 0..1 fractions; charges are already in KES.
 const formatKes = (value: number) => `KES ${value}`;
 const formatPct = (value: number) => `${Math.round(value * 100)}%`;
 
@@ -136,7 +133,6 @@ function AnalyticsDashboard() {
   }
 
   if (isError || !data) {
-    // testID="analytics" makes ErrorState derive the required `analytics-retry` testID.
     return (
       <Screen title="Analytics" testID="analytics-screen">
         <ErrorState

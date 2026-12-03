@@ -1,14 +1,11 @@
-// Status + sync chips, built with Expo's universal components (Host/Row/Text/
-// Button). Semantic parcel-status colors come from the resolved theme (light/
-// dark variants); sync states reuse the same semantics. Pills only.
+// Status and sync pills on @expo/ui; colours come from the resolved theme.
 import React from 'react';
 import { Button as ExpoButton, Host, Row, Text as ExpoText } from '@expo/ui';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, spacing, type, type ParcelStatus } from '../theme/tokens';
 
 function Dot({ color }: { color: string }) {
-  // A glyph rather than a nested RN View: Host children should stay universal
-  // components so the same tree renders as SwiftUI/Compose on device.
+  // A glyph, not a nested RN View: Host children must stay universal components.
   return <ExpoText textStyle={{ color, fontSize: 8 }}>{'●'}</ExpoText>;
 }
 

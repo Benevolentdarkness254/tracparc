@@ -1,7 +1,5 @@
-// Packet S11 — CRM tests (RNTL + jest.mock endpoints, NO MSW).
-// Clone of the read-screen pattern: flash-list is flattened to a View, every
-// fireEvent is awaited (RNTL v14 + React 19), queries come from the render
-// result. The role gate is asserted both ways because CRM is ops-only.
+// CRM tests: the customer profile and tier ladder; the ops-only role gate is
+// asserted both ways.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import CrmCustomerScreen from '../../../../app/(app)/crm/customers/[phone]';
@@ -102,8 +100,7 @@ it('saves the whole ladder with exactly three tiers', async () => {
   const view = await renderWithProviders(<CrmTiersScreen />);
   await waitFor(() => expect(view.getByTestId('crm-tier-save')).toBeTruthy());
   await fireEvent.press(view.getByTestId('crm-tier-save'));
-  // The server rejects a partial ladder with 400, so the screen must always
-  // send all three tiers (ANCHOR D1 completeness).
+  // The server rejects a partial ladder with 400, so all three tiers are sent.
   await waitFor(() => expect(mockedPutCrmTiers).toHaveBeenCalledTimes(1));
   expect(mockedPutCrmTiers.mock.calls[0][0]).toHaveLength(3);
 });

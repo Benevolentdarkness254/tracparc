@@ -1,5 +1,4 @@
-// Packet S09 test — read-screen pattern (jest.mock endpoints + RNTL), NO MSW.
-// Clone of exemplar A (parcel-detail.test.tsx) adapted to the loyalty view.
+// Loyalty screen test: points, tier, discount, progress and the ledger.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import LoyaltyScreen from '../../../../app/(app)/loyalty';
