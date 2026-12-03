@@ -1,15 +1,14 @@
-import '../testHarness';
-// D19: an invitation shows its single-use token exactly once, at creation.
-import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
-import StaffOnboardingScreen from '../../../../app/(app)/admin/staff';
-import { renderWithProviders } from '../../../test/render';
 import {
   mockCreateInvitation,
   press,
   resetOnboardingMocks,
   signedIn,
 } from '../testHarness';
+// D19: an invitation shows its single-use token exactly once, at creation.
+import React from 'react';
+import { fireEvent, waitFor } from '@testing-library/react-native';
+import StaffOnboardingScreen from '../../../../app/(app)/admin/staff';
+import { renderWithProviders } from '../../../test/render';
 
 beforeEach(resetOnboardingMocks);
 

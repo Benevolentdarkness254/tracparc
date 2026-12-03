@@ -1,10 +1,9 @@
-import '../testHarness';
+import { mockRequestOtp, mockRouteParams, press, resetOnboardingMocks } from '../testHarness';
 // D18: step 1 refuses a bad phone locally, before any request is made.
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import SignupScreen from '../../../../app/(auth)/signup';
 import { renderWithProviders } from '../../../test/render';
-import { mockRequestOtp, mockRouteParams, press, resetOnboardingMocks } from '../testHarness';
 
 beforeEach(resetOnboardingMocks);
 

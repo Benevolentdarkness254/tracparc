@@ -384,7 +384,7 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		// custody history keeps pointing at stable ids (D2/D8).
 		v1.POST("/config/:domain/retire", retireConfigDomain(pool))
 		// Friendly read aliases for client pickers (all authenticated roles).
-		v1.GET("/routes", getRegistryDomain(pool, configsource.Routes))
+		v1.GET("/routes", getRoutes(pool))
 		v1.GET("/vehicles", getRegistryDomain(pool, configsource.Vehicles))
 		v1.GET("/depots", getRegistryDomain(pool, configsource.Depots))
 		v1.GET("/staff", getRegistryDomain(pool, configsource.Crew))

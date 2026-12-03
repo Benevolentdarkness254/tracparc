@@ -1,10 +1,3 @@
-import '../testHarness';
-// D18: step 2 spends the code and routes a new customer to set a password
-// while the token's verification is still fresh.
-import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
-import SignupVerifyScreen from '../../../../app/(auth)/signup-verify';
-import { renderWithProviders } from '../../../test/render';
 import {
   mockReplace,
   mockRouteParams,
@@ -12,6 +5,12 @@ import {
   press,
   resetOnboardingMocks,
 } from '../testHarness';
+// D18: step 2 spends the code and routes a new customer to set a password
+// while the token's verification is still fresh.
+import React from 'react';
+import { fireEvent, waitFor } from '@testing-library/react-native';
+import SignupVerifyScreen from '../../../../app/(auth)/signup-verify';
+import { renderWithProviders } from '../../../test/render';
 
 beforeEach(resetOnboardingMocks);
 

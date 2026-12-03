@@ -373,8 +373,13 @@ export const endpoints = {
   // parcel is filed under (D17); a staff session always writes its own.
   registerParcel: (input: { route_id: number; sender_name: string; sender_phone: string; recipient_name: string; recipient_phone: string; sacco_id?: number }) =>
     api.post<{ id: number; code: string }>('/v1/parcels', input).then((r) => r.data),
-  // reference-data registry: active mirrors for pickers (all authenticated roles)
-  getRoutes: () => api.get<RegistryMirror>('/v1/routes').then((r) => r.data.rows),
+  // reference-data registry: active mirrors for pickers (all authenticated roles).
+  // A customer names the SACCO because a network token has no tenant claim
+  // (D17); staff omit it and read their own tenant.
+  getRoutes: (saccoId?: number) =>
+    api
+      .get<RegistryMirror>('/v1/routes', { params: saccoId ? { sacco_id: saccoId } : undefined })
+      .then((r) => r.data.rows),
   getVehicles: () => api.get<RegistryMirror>('/v1/vehicles').then((r) => r.data.rows),
   getDepots: () => api.get<RegistryMirror>('/v1/depots').then((r) => r.data.rows),
   getStaff: () => api.get<RegistryMirror>('/v1/staff').then((r) => r.data.rows),

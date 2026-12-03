@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"tracparc/server/internal/auth"
 	"tracparc/server/internal/config"
 	"tracparc/server/internal/configsource"
 	"tracparc/server/internal/db"
@@ -315,6 +316,72 @@ func retireConfigDomain(pool *db.Pool) gin.HandlerFunc {
 // mirror as /config/:domain so client pickers never see retired rows. Unlike
 // the generic path it is not admin-gated: every authenticated role may read
 // reference data (needed by depot handlers and crew on their devices).
+// getRoutes serves the route picker. Staff read their own tenant's mirror.
+// A network customer (D17) has no tenant claim, so they name the SACCO and
+// may read it when they belong to it OR when that SACCO accepts public
+// customer signup — the same condition that lets a first parcel create the
+// belonging automatically (D18). Other registry domains stay tenant-only:
+// customers must not read vehicle, crew or staff mirrors.
+func getRoutes(pool *db.Pool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := identityOf(c)
+		if id.Scope != auth.ScopeNetwork {
+			getRegistryDomain(pool, configsource.Routes)(c)
+			return
+		}
+
+		saccoID, err := strconv.ParseInt(c.Query("sacco_id"), 10, 64)
+		if err != nil || saccoID <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "sacco_id is required"})
+			return
+		}
+
+		allowed := false
+		memberships, err := callerSaccos(c.Request.Context(), pool, id)
+		if err != nil {
+			respondErr(c, err, "route saccos")
+			return
+		}
+		for _, memberSacco := range memberships {
+			if memberSacco == saccoID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			// A customer may register their first parcel with a public SACCO
+			// before the belonging exists; writeSacco creates it.
+			err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
+				return tx.QueryRow(c.Request.Context(), `
+					SELECT EXISTS (
+						SELECT 1 FROM public_saccos()
+						WHERE id = $1 AND public_signup
+					)`, saccoID).Scan(&allowed)
+			})
+			if err != nil {
+				respondErr(c, err, "route public sacco")
+				return
+			}
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"error": "routes are not available for that SACCO"})
+			return
+		}
+
+		var rows []configsource.Row
+		err = db.WithTx(c.Request.Context(), pool, saccoID, func(tx db.Tx) error {
+			var e error
+			rows, e = configsource.ListActive(c.Request.Context(), tx, configsource.Routes)
+			return e
+		})
+		if err != nil {
+			respondErr(c, err, "route list")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"domain": configsource.Routes, "rows": rows})
+	}
+}
+
 func getRegistryDomain(pool *db.Pool, d configsource.Domain) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)

@@ -291,6 +291,32 @@ func TestIntegration_MyLoyaltyEmptyLedgerIsArray(t *testing.T) {
 	}
 }
 
+func TestIntegration_CustomerRoutesFollowSacco(t *testing.T) {
+	h := newOnboardingRouter(t)
+	phone := freshPhone()
+	signup := signupCustomer(t, h, phone, "Route Customer", 1)
+
+	// A network token names no SACCO, so the customer names it for the route
+	// picker. Their own SACCO and a public SACCO both resolve.
+	for _, saccoID := range []int64{1, 2} {
+		code, body := doJSON(t, h, http.MethodGet,
+			fmt.Sprintf("/v1/routes?sacco_id=%d", saccoID), nil, bearer(signup))
+		if code != http.StatusOK {
+			t.Fatalf("customer routes sacco %d = %d %v", saccoID, code, body)
+		}
+		rows, _ := body["rows"].([]any)
+		if len(rows) == 0 {
+			t.Fatalf("customer routes sacco %d is empty: %v", saccoID, body)
+		}
+	}
+
+	// Without a target the network token has no tenant to read.
+	code, body := doJSON(t, h, http.MethodGet, "/v1/routes", nil, bearer(signup))
+	if code != http.StatusBadRequest {
+		t.Fatalf("customer routes without sacco = %d %v, want 400", code, body)
+	}
+}
+
 // The two OTP purposes do not cross: a sign-in code cannot create an account.
 func TestIntegration_SignupRejectsSigninCode(t *testing.T) {
 	h := newOnboardingRouter(t)

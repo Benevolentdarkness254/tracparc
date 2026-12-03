@@ -1,10 +1,3 @@
-import '../testHarness';
-// D18: the public SACCO directory routes a visitor to signup, refuses a
-// SACCO that closed public signup, and lets a signed-in customer JOIN.
-import React from 'react';
-import { waitFor } from '@testing-library/react-native';
-import SaccosScreen from '../../../../app/(auth)/saccos';
-import { renderWithProviders } from '../../../test/render';
 import {
   mockJoin,
   mockPush,
@@ -12,6 +5,12 @@ import {
   resetOnboardingMocks,
   visitor,
 } from '../testHarness';
+// D18: the public SACCO directory routes a visitor to signup, refuses a
+// SACCO that closed public signup, and lets a signed-in customer JOIN.
+import React from 'react';
+import { waitFor } from '@testing-library/react-native';
+import SaccosScreen from '../../../../app/(auth)/saccos';
+import { renderWithProviders } from '../../../test/render';
 
 beforeEach(resetOnboardingMocks);
 

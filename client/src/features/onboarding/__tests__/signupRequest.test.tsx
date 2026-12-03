@@ -1,10 +1,3 @@
-import '../testHarness';
-// D18: step 1 requests a code with purpose 'signup' for the SACCO the
-// visitor picked, and carries the phone/name to the verification screen.
-import React from 'react';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
-import SignupScreen from '../../../../app/(auth)/signup';
-import { renderWithProviders } from '../../../test/render';
 import {
   mockPush,
   mockRequestOtp,
@@ -12,6 +5,12 @@ import {
   press,
   resetOnboardingMocks,
 } from '../testHarness';
+// D18: step 1 requests a code with purpose 'signup' for the SACCO the
+// visitor picked, and carries the phone/name to the verification screen.
+import React from 'react';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import SignupScreen from '../../../../app/(auth)/signup';
+import { renderWithProviders } from '../../../test/render';
 
 beforeEach(resetOnboardingMocks);
 
