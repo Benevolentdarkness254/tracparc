@@ -137,7 +137,11 @@ func Accrue(ctx context.Context, tx db.Tx, saccoID, parcelID int64) error {
 
 	var userID int64
 	err = tx.QueryRow(ctx,
-		`SELECT id FROM users WHERE phone = $1 AND sacco_id = $2`,
+		`SELECT u.id
+		   FROM users u
+		   JOIN sacco_memberships m
+		     ON m.user_id = u.id AND m.sacco_id = $2 AND m.retired_at IS NULL
+		  WHERE u.phone = $1 AND u.retired_at IS NULL`,
 		senderPhone, saccoID).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // sender is not a registered customer; nothing to credit

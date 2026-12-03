@@ -67,7 +67,7 @@ func TestIntegration_ComplaintQueueDelegation(t *testing.T) {
 		"parcel_code": parcelCode,
 		"issue_type":  "delayed",
 		"description": "Parcel is late",
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusCreated {
 		t.Fatalf("raise complaint = %d %v", code, body)
 	}
@@ -79,11 +79,11 @@ func TestIntegration_ComplaintQueueDelegation(t *testing.T) {
 	}
 
 	// The customer sees their own ticket but no staff queue.
-	code, body = doJSON(t, h, http.MethodGet, "/v1/my/complaints", nil, senderHeaders())
+	code, body = doJSON(t, h, http.MethodGet, "/v1/my/complaints", nil, customerHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("my complaints = %d %v", code, body)
 	}
-	code, _ = doJSON(t, h, http.MethodGet, "/v1/complaints", nil, senderHeaders())
+	code, _ = doJSON(t, h, http.MethodGet, "/v1/complaints", nil, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("queue by sender = %d", code)
 	}
@@ -124,7 +124,7 @@ func TestIntegration_ComplaintQueueDelegation(t *testing.T) {
 
 	// A customer may not use the staff read, and the depot handler may not
 	// read a ticket that is not theirs.
-	code, _ = doJSON(t, h, http.MethodGet, fmt.Sprintf("/v1/complaints/%d", ticketID), nil, senderHeaders())
+	code, _ = doJSON(t, h, http.MethodGet, fmt.Sprintf("/v1/complaints/%d", ticketID), nil, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("staff ticket read by sender = %d", code)
 	}
@@ -204,7 +204,7 @@ func TestIntegration_ComplaintQueueDelegation(t *testing.T) {
 	}
 
 	// The customer sees the outcome on their own ticket.
-	code, body = doJSON(t, h, http.MethodGet, fmt.Sprintf("/v1/my/complaints/%d", ticketID), nil, senderHeaders())
+	code, body = doJSON(t, h, http.MethodGet, fmt.Sprintf("/v1/my/complaints/%d", ticketID), nil, customerHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("my ticket read = %d %v", code, body)
 	}
@@ -227,7 +227,7 @@ func TestIntegration_ComplaintActionGates(t *testing.T) {
 		"parcel_code": parcelCode,
 		"issue_type":  "damaged",
 		"description": "Box crushed",
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusCreated {
 		t.Fatalf("raise complaint = %d %v", code, body)
 	}

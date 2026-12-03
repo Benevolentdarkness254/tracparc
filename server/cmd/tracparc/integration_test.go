@@ -76,8 +76,13 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, headers
 func opsHeaders() map[string]string {
 	return map[string]string{"X-User-Id": "1", "X-Sacco-Id": "1", "X-Role": "parcel_ops_manager"}
 }
-func senderHeaders() map[string]string {
-	return map[string]string{"X-User-Id": "3", "X-Sacco-Id": "1", "X-Role": "sender"}
+
+// customerHeaders are the DevAuth headers for the seeded CUSTOMER (Grace).
+// The role is 'customer' (D17): one person sends AND receives, so there is
+// no separate 'sender' role any more — 'sender' survives only as a derived
+// per-parcel label.
+func customerHeaders() map[string]string {
+	return map[string]string{"X-User-Id": "3", "X-Sacco-Id": "1", "X-Role": "customer"}
 }
 func crewHeaders() map[string]string {
 	return map[string]string{"X-User-Id": "2", "X-Sacco-Id": "1", "X-Role": "vehicle_crew"}
@@ -96,7 +101,7 @@ func TestIntegration_Health(t *testing.T) {
 func TestIntegration_AuthOTPRequest(t *testing.T) {
 	h := newTestRouter()
 	code, body := doJSON(t, h, http.MethodPost, "/v1/auth/otp",
-		map[string]any{"phone": "+254700000001"}, nil)
+		map[string]any{"phone": freshPhone()}, nil)
 	if code != http.StatusAccepted {
 		t.Fatalf("otp = %d %v", code, body)
 	}
@@ -170,13 +175,13 @@ func TestIntegration_RoleGates(t *testing.T) {
 		"positions": []any{
 			map[string]any{"vehicle_id": 1, "lat": -1.29, "lon": 36.82, "recorded_at": "2026-11-18T10:01:00Z"},
 		},
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("positions by sender = %d %v", code, body)
 	}
 
 	// Sender may NOT read CRM (403); observer MAY read analytics (200).
-	code, _ = doJSON(t, h, http.MethodGet, "/v1/crm/tiers", nil, senderHeaders())
+	code, _ = doJSON(t, h, http.MethodGet, "/v1/crm/tiers", nil, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("crm by sender = %d", code)
 	}
@@ -324,7 +329,7 @@ func TestIntegration_ManualConfigRoleGate(t *testing.T) {
 			{"destination": "Kisumu", "size_class": "medium", "fee": "650"},
 			{"destination": "Kisumu", "size_class": "large", "fee": "950"},
 		},
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("PUT config/rates by sender = %d %v", code, body)
 	}
@@ -513,7 +518,7 @@ func TestIntegration_RetireConfigRoleGate(t *testing.T) {
 	h := newTestRouter()
 	code, body := doJSON(t, h, http.MethodPost, "/v1/config/routes/retire", map[string]any{
 		"rows": []map[string]string{{"origin": "Nairobi", "destination": "Kisumu"}},
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("retire route by sender = %d %v", code, body)
 	}

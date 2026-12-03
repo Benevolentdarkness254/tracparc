@@ -35,7 +35,7 @@ FROM users u
 WHERE regexp_replace(u.phone, '[^0-9]', '', 'g') IN
       ('254700000001',   -- Amina Otieno  · parcel_ops_manager
        '254700000002',   -- Joseph Kimani · vehicle_crew
-       '254700000004',   -- Grace Wanjiru  · sender
+       '254700000004',   -- Grace Wanjiru  · customer
        '254700000005',   -- Faith Achieng  · depot_handler
        '254700000006')   -- Moses Njoroge  · tech_admin (demo database only)
 ON CONFLICT (user_id) DO UPDATE

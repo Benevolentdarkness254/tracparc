@@ -50,15 +50,16 @@ func listCrewAssignments(pool *db.Pool) gin.HandlerFunc {
 			rows, err := tx.Query(ctx, `
                             SELECT u.id, u.name, u.phone,
                                    ca.vehicle_id, v.plate, ca.assigned_at
-                              FROM users u
-                              JOIN roles r ON r.id = u.role_id
+                              FROM sacco_memberships m
+                              JOIN users u ON u.id = m.user_id
+                              JOIN roles r ON r.id = m.role_id
                               LEFT JOIN crew_assignments ca
-                                     ON ca.user_id = u.id AND ca.sacco_id = u.sacco_id
+                                     ON ca.user_id = u.id AND ca.sacco_id = m.sacco_id
                                     AND ca.retired_at IS NULL
                               LEFT JOIN vehicles v
-                                     ON v.id = ca.vehicle_id AND v.sacco_id = u.sacco_id
-                             WHERE u.sacco_id = $1 AND r.name = 'vehicle_crew'
-                               AND u.retired_at IS NULL
+                                     ON v.id = ca.vehicle_id AND v.sacco_id = m.sacco_id
+                             WHERE m.sacco_id = $1 AND r.name = 'vehicle_crew'
+                               AND m.retired_at IS NULL AND u.retired_at IS NULL
                              ORDER BY u.name`, id.SACCOID)
 			if err != nil {
 				return err
@@ -106,12 +107,17 @@ func assignCrew(pool *db.Pool) gin.HandlerFunc {
 		ctx := c.Request.Context()
 		var assigned crewAssignment
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
-			// The person must be a crew member of THIS tenant.
+			// The person must be a crew member of THIS tenant. The role
+			// lives on the membership, so "is a crew member here" is a
+			// question about the belonging, not about the person.
 			var name, phone, role string
 			err := tx.QueryRow(ctx, `
                             SELECT u.name, u.phone, r.name
-                              FROM users u JOIN roles r ON r.id = u.role_id
-                             WHERE u.id = $1 AND u.sacco_id = $2 AND u.retired_at IS NULL`,
+                              FROM sacco_memberships m
+                              JOIN users u ON u.id = m.user_id
+                              JOIN roles r ON r.id = m.role_id
+                             WHERE m.user_id = $1 AND m.sacco_id = $2
+                               AND m.retired_at IS NULL AND u.retired_at IS NULL`,
 				req.UserID, id.SACCOID).Scan(&name, &phone, &role)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &apiError{http.StatusBadRequest, "unknown crew member"}

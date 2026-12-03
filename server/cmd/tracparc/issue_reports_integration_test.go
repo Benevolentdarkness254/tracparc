@@ -12,12 +12,12 @@ import (
 	"testing"
 )
 
-// techAdminHeaders is the technical administrator — the staff role that
-// reads the issue queue. DevAuth trusts the headers, so the role is declared
-// by the caller; the seeded ops manager (user 1) stands in for the admin
-// account because the fixture has no tech_admin user of its own.
+// techAdminHeaders is TracPrac's own technical administrator — the staff
+// role that reads the issue queue. DevAuth trusts the headers, but the id is
+// the seeded platform staff member (user 5) so the identity matches the role
+// (D17).
 func techAdminHeaders() map[string]string {
-	return map[string]string{"X-User-Id": "1", "X-Sacco-Id": "1", "X-Role": "tech_admin"}
+	return map[string]string{"X-User-Id": "5", "X-Sacco-Id": "1", "X-Role": "tech_admin"}
 }
 
 // findIssueReport finds one report in a queue response. The suite shares one
@@ -48,7 +48,7 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 		"details":     "The outbox says pending forever",
 		"app_version": "1.0.0",
 		"device":      "Android 14",
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusCreated {
 		t.Fatalf("issue report = %d %v", code, body)
 	}
@@ -99,7 +99,7 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 		"category": "network",
 		"subject":  "No signal",
 		"details":  "Sync never finishes at the depot",
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusCreated {
 		t.Fatalf("issue report without a version = %d %v", code, body)
 	}
@@ -120,7 +120,7 @@ func TestIntegration_IssueReportReachesTheTechnicalQueue(t *testing.T) {
 // The queue is not the customer's to browse.
 func TestIntegration_SenderCannotReadTheIssueQueue(t *testing.T) {
 	h := newTestRouter()
-	code, body := doJSON(t, h, http.MethodGet, "/v1/admin/issue-reports", nil, senderHeaders())
+	code, body := doJSON(t, h, http.MethodGet, "/v1/admin/issue-reports", nil, customerHeaders())
 	if code != http.StatusForbidden {
 		t.Fatalf("sender read the queue = %d %v", code, body)
 	}
@@ -142,7 +142,7 @@ func TestIntegration_IssueReportValidation(t *testing.T) {
 		{"empty details", map[string]any{
 			"category": "bug", "subject": "Sync stuck", "details": ""}},
 	} {
-		code, body := doJSON(t, h, http.MethodPost, "/v1/issue-reports", tc.payload, senderHeaders())
+		code, body := doJSON(t, h, http.MethodPost, "/v1/issue-reports", tc.payload, customerHeaders())
 		if code != http.StatusBadRequest {
 			t.Fatalf("%s = %d %v", tc.name, code, body)
 		}
@@ -152,7 +152,7 @@ func TestIntegration_IssueReportValidation(t *testing.T) {
 // The account area: who is signed in.
 func TestIntegration_MyProfile(t *testing.T) {
 	h := newTestRouter()
-	code, body := doJSON(t, h, http.MethodGet, "/v1/my/profile", nil, senderHeaders())
+	code, body := doJSON(t, h, http.MethodGet, "/v1/my/profile", nil, customerHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("my profile = %d %v", code, body)
 	}
@@ -162,7 +162,7 @@ func TestIntegration_MyProfile(t *testing.T) {
 	if got, _ := body["phone"].(string); got != "+254700000004" {
 		t.Fatalf("phone = %v", body["phone"])
 	}
-	if got, _ := body["role"].(string); got != "sender" {
+	if got, _ := body["role"].(string); got != "customer" {
 		t.Fatalf("role = %v", body["role"])
 	}
 	if got, _ := body["user_id"].(float64); int64(got) != 3 {

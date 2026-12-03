@@ -26,7 +26,7 @@ const mockedGetAnalytics = endpoints.getAnalytics as jest.Mock;
 // renders. The gate itself mirrors the server's ops+observer-only 403.
 function signInAs(role: string) {
   useAuthStore.setState({
-    identity: { userId: '1', saccoId: '1', role },
+    identity: { userId: '1', saccoId: '1', role, scope: 'tenant' },
     claims: null,
     status: 'authenticated',
   });

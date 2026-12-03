@@ -89,7 +89,7 @@ export default function CustodyCaptureScreen() {
 
   // Customers never originate custody events (ANCHOR §8): the screen refuses
   // before the API has to.
-  if (role === 'sender' || role === 'recipient') {
+  if (role === 'customer' || role === 'sender' || role === 'recipient') {
     return (
       <Screen title={`Record custody — ${code}`} onBack={() => router.back()} testID="custody-capture">
         <EmptyState

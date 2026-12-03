@@ -17,7 +17,7 @@ import { useResponsive } from '../../src/theme/responsive';
 
 export default function AppLayout() {
   const { colors } = useTheme();
-  const role = (useAuthStore((s) => s.identity?.role) ?? 'sender') as AppRole;
+  const role = (useAuthStore((s) => s.identity?.role) ?? 'customer') as AppRole;
   const online = useSyncStore((s) => s.online);
   const { pending } = useOutbox();
   const { isMobile, contentMaxWidth } = useResponsive();

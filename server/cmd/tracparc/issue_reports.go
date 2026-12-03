@@ -43,6 +43,11 @@ type myProfileResponse struct {
 	Phone   string `json:"phone"`
 	Role    string `json:"role"`
 	SACCOID int64  `json:"sacco_id"`
+	// Scope tells the client which world this session acts in (D17): the
+	// account area needs it to render the right navigation — a customer
+	// gets the network view, SACCO staff the tenant view, TracPrac staff
+	// the platform switcher.
+	Scope string `json:"scope"`
 }
 
 // myProfile returns the caller's own account details.
@@ -58,18 +63,33 @@ func myProfile(pool *db.Pool) gin.HandlerFunc {
 			UserID:  id.UserID,
 			Role:    id.Role,
 			SACCOID: id.SACCOID,
+			Scope:   id.Scope,
 		}
 		ctx := c.Request.Context()
 		// users is tenant-scoped under RLS, so the read runs inside the
-		// caller's tenant transaction.
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
-			return tx.QueryRow(ctx, `
+		// caller's tenant transaction. A customer belongs to several
+		// SACCOs and their own row shows at each of them, so the walk
+		// stops at the first one that does.
+		found := false
+		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, _ int64) error {
+			var userID int64
+			var name, phone string
+			err := tx.QueryRow(ctx, `
                                 SELECT id, name, phone
                                   FROM users
                                  WHERE id = $1`, id.UserID).
-				Scan(&profile.UserID, &profile.Name, &profile.Phone)
+				Scan(&userID, &name, &phone)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			profile.UserID, profile.Name, profile.Phone = userID, name, phone
+			found = true
+			return errStopWalk
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if !found {
 			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
 			return
 		}
@@ -147,15 +167,28 @@ func postIssueReport(pool *db.Pool) gin.HandlerFunc {
 		device := optionalText(req.Device)
 
 		ctx := c.Request.Context()
+		// The report belongs to ONE SACCO: the one the caller is acting
+		// in. A customer belongs to several, so the first membership
+		// names the tenant the report is filed under.
+		saccoID, err := primarySacco(ctx, pool, id)
+		if err != nil {
+			slog.Error("issue report", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if saccoID == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "join a SACCO before filing a report"})
+			return
+		}
 		var created issueReportCreated
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		err = db.WithTx(ctx, pool, saccoID, func(tx db.Tx) error {
 			return tx.QueryRow(ctx, `
                                 INSERT INTO issue_reports
                                   (sacco_id, user_id, category, subject, details,
                                    app_version, device)
                                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                                 RETURNING id, created_at`,
-				id.SACCOID, id.UserID, category, subject, details,
+				saccoID, id.UserID, category, subject, details,
 				appVersion, device).
 				Scan(&created.ID, &created.CreatedAt)
 		})
@@ -205,8 +238,10 @@ func listIssueReports(pool *db.Pool) gin.HandlerFunc {
                                        ir.app_version, ir.device, ir.created_at,
                                        ir.user_id, COALESCE(u.name, '')
                                   FROM issue_reports ir
-                                  LEFT JOIN users u
-                                         ON u.id = ir.user_id AND u.sacco_id = ir.sacco_id
+                                  LEFT JOIN sacco_memberships m
+                                         ON m.user_id = ir.user_id AND m.sacco_id = ir.sacco_id
+                                        AND m.retired_at IS NULL
+                                  LEFT JOIN users u ON u.id = ir.user_id
                                  ORDER BY ir.created_at DESC, ir.id DESC`)
 			if err != nil {
 				return err

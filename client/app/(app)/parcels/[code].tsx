@@ -23,7 +23,7 @@ export default function ParcelDetailScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const role = useAuthStore((s) => s.identity?.role);
-  const isCustomer = role === 'sender' || role === 'recipient';
+  const isCustomer = role === 'customer' || role === 'sender' || role === 'recipient';
   const staff = useParcel(code, !isCustomer);
   const owned = useOwnedParcel(code, isCustomer);
   const { data, isLoading, isError, refetch } = isCustomer ? owned : staff;

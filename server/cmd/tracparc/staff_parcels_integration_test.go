@@ -226,8 +226,8 @@ func TestIntegration_StaffParcelRoleGates(t *testing.T) {
 	}{
 		{"crew reads depot list", "/v1/depot/parcels", crewHeaders()},
 		{"depot reads vehicle list", "/v1/vehicle/parcels", depotHeaders()},
-		{"sender reads depot list", "/v1/depot/parcels", senderHeaders()},
-		{"sender reads vehicle list", "/v1/vehicle/parcels", senderHeaders()},
+		{"sender reads depot list", "/v1/depot/parcels", customerHeaders()},
+		{"sender reads vehicle list", "/v1/vehicle/parcels", customerHeaders()},
 	} {
 		code, body := doJSON(t, h, http.MethodGet, tc.path, nil, tc.headers)
 		if code != http.StatusForbidden {

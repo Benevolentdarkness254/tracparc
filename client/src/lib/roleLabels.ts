@@ -5,8 +5,11 @@
 // so the wording lives here rather than being repeated per screen.
 
 export const ROLE_LABELS: Record<string, string> = {
-  sender: 'Sender',
-  recipient: 'Recipient',
+  customer: 'Customer',
+  // Legacy pre-D17 claims: one person sends and receives, so both read as
+  // "Customer" — the sender/recipient distinction is per parcel, not per user.
+  sender: 'Customer',
+  recipient: 'Customer',
   depot_handler: 'Depot handler',
   vehicle_crew: 'Vehicle crew',
   parcel_ops_manager: 'Operations manager',

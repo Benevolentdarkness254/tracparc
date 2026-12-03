@@ -6,9 +6,10 @@
 import { api } from './client';
 import { tokenStore } from '../auth/tokenStore';
 import { useAuthStore } from '../auth/authStore';
+import { queryClient } from '../queryClient';
 
-export async function requestOtp(phone: string): Promise<void> {
-  await api.post('/v1/auth/otp', { phone });
+export async function requestOtp(phone: string, purpose?: 'signup'): Promise<void> {
+  await api.post('/v1/auth/otp', purpose ? { phone, purpose } : { phone });
 }
 
 export interface TokenPair {
@@ -73,4 +74,68 @@ export async function adoptTokens(pair: TokenPair): Promise<void> {
   tokenStore.setAccess(pair.access_token);
   await tokenStore.setRefresh(pair.refresh_token);
   useAuthStore.getState().hydrateFromAccess(pair.access_token);
+}
+
+// A SACCO the signed-in person belongs to, and the role they hold there.
+// A person is global (D17): a customer can belong to several SACCOs, while a
+// staff role belongs to exactly one. `platform` is separate — TracPrac's own
+// staff belong to no SACCO.
+export interface Membership {
+  sacco_id: number;
+  sacco_name: string;
+  role: string;
+  source: string;
+  status: string;
+  created_at: string;
+}
+
+export interface WorkspaceSummary {
+  scope: string;
+  sacco_id?: number;
+  role: string;
+}
+
+export interface MembershipsResponse {
+  memberships: Membership[];
+  platform: boolean;
+  current: WorkspaceSummary;
+}
+
+// The account area reads who the caller is and where they may work.
+export async function getMyMemberships(): Promise<MembershipsResponse> {
+  const { data } = await api.get<MembershipsResponse>('/v1/my/memberships');
+  return data;
+}
+
+export interface WorkspaceToken {
+  access_token: string;
+  scope: string;
+  sacco_id: number;
+  role: string;
+}
+
+// Move the CURRENT session to another workspace: "platform" for TracPrac's
+// staff, or a SACCO id the caller belongs to. Only the access token changes —
+// the refresh token still opens the sign-in default, so a switched session
+// lasts one access-token lifetime.
+export async function switchWorkspace(workspace: 'platform' | number): Promise<WorkspaceToken> {
+  const { data } = await api.post<WorkspaceToken>('/v1/auth/switch-workspace', { workspace });
+  tokenStore.setAccess(data.access_token);
+  useAuthStore.getState().hydrateFromAccess(data.access_token);
+  // The cache belonged to the old scope; drop it so no screen keeps showing
+  // rows the new workspace may not contain.
+  queryClient.clear();
+  return data;
+}
+
+// Every SACCO on the platform — the tech admin's cross-SACCO view.
+export interface PlatformSacco {
+  id: number;
+  name: string;
+  created_at: string;
+}
+
+export async function getPlatformSaccos(): Promise<PlatformSacco[]> {
+  const { data } = await api.get<{ saccos: PlatformSacco[] }>('/v1/admin/saccos');
+  return data.saccos;
 }

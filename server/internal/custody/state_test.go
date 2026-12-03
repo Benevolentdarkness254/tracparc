@@ -83,7 +83,11 @@ func TestRoleMay(t *testing.T) {
 		{"sender", Released, false},
 		{"observer", Registered, false}, // observers never write (Part 4)
 		{"", Registered, false},
-		{"sender", Registered, true},
+		// The customer registers their own parcel (D17): one person sends AND
+		// receives, so 'customer' is the role — 'sender' is only a per-parcel
+		// DERIVED label and holds no authority of its own.
+		{"customer", Registered, true},
+		{"sender", Registered, false},
 		{"depot_handler", Registered, true},
 		{"depot_handler", PaymentConfirmed, true},
 		{"vehicle_crew", InTransit, true},

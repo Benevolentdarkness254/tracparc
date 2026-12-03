@@ -101,11 +101,12 @@ func writeReport(ctx context.Context, tx db.Tx, rep Report) error {
 // order — the read side used by pickers and registry screens. Runs inside the
 // caller's RLS-scoped transaction.
 func ListActive(ctx context.Context, tx db.Tx, d Domain) ([]Row, error) {
-	table, cols := target(d)
-	if table == "" {
+	t := target(d)
+	if t.from == "" {
 		return nil, fmt.Errorf("unknown domain %q", d)
 	}
-	rows, err := tx.Query(ctx, fmt.Sprintf("SELECT %s FROM %s WHERE retired_at IS NULL ORDER BY id", cols, table))
+	rows, err := tx.Query(ctx, fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY %s",
+		t.columns, t.from, t.active, t.orderBy))
 	if err != nil {
 		return nil, err
 	}

@@ -1,8 +1,6 @@
--- ============================================================
--- TracPrac — 000001_init.up.sql
--- ============================================================
 
--- ---------- 1. Tenancy root and identity ----------
+
+/*1. Tenancy root and identity */
 
 CREATE TABLE saccos (
                         id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -168,7 +166,7 @@ CREATE TABLE custody_events (
 CREATE INDEX custody_events_parcel_idx ON custody_events (parcel_id, received_at, id);
 CREATE INDEX custody_events_sacco_idx  ON custody_events (sacco_id, received_at);
 
--- ---------- 5. Notifications, complaints, CRM ----------
+-- 5. Notifications, complaints, CRM 
 
 CREATE TABLE notifications (
                                id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

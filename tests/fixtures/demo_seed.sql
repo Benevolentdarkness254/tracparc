@@ -30,28 +30,57 @@
 BEGIN;
 
 -- Tenant ----------------------------------------------------------------
-INSERT INTO saccos (id, name, created_at) OVERRIDING SYSTEM VALUE
-VALUES (1, 'Umoja Shuttle', '2026-11-29 22:49:20+03');
+INSERT INTO saccos (id, name, slug, tagline, contact_phone, created_at) OVERRIDING SYSTEM VALUE
+VALUES (1, 'Umoja Shuttle', 'umoja-shuttle',
+        'Nairobi to Kisumu, parcel by parcel.', '+254700000001',
+        '2026-11-29 22:49:20+03');
 
 -- People ----------------------------------------------------------------
--- Role ids are fixed by the migration seed:
--- 1 sender · 2 recipient · 3 depot_handler · 4 vehicle_crew
--- 5 parcel_ops_manager · 6 observer · 7 tech_admin
+-- A person is a GLOBAL identity (D17): the users row carries no SACCO and
+-- no role. The belonging lives in sacco_memberships, and TracPrac's own
+-- staff — the tech admin, who serves EVERY SACCO — live in platform_staff.
 --
 -- users.imported_by points back at users, so the importer (Moses, the
--- tech_admin) has to exist before the rows that credit him.
-INSERT INTO users (id, sacco_id, role_id, phone, name, created_at, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+-- tech admin) has to exist before the rows that credit him.
+INSERT INTO users (id, phone, name, created_at, source, imported_at, imported_by) OVERRIDING SYSTEM VALUE
 VALUES
-    (5, 1, 7, '+254700000006', 'Moses Njoroge',    '2026-11-29 22:49:20+03', 'manual', NULL, '2026-11-29 22:49:20+03', NULL), -- tech_admin: runs the imports
-    (3, 1, 1, '+254700000004', 'Grace Wanjiru',     '2026-11-29 22:49:20+03', 'manual', NULL, '2026-11-29 22:49:20+03', NULL), -- sender
-    (1, 1, 5, '+254700000001', 'Amina Otieno',      '2026-11-29 22:49:20+03', 'file',   'CRE-002', '2026-11-30 14:51:41+03', 5), -- parcel_ops_manager
-    (2, 1, 4, '+254700000002', 'Joseph Kimani',    '2026-11-29 22:49:20+03', 'file',   'CRE-001', '2026-11-30 14:51:41+03', 5), -- vehicle_crew
-    (4, 1, 3, '+254700000005', 'Faith Achieng',     '2026-11-29 22:49:20+03', 'file',   'CRE-003', '2026-11-30 14:51:41+03', 5), -- depot_handler
-    (6, 1, 2, '+254710000004', 'Peter Omondi',     '2026-11-29 22:49:20+03', 'file',   'CRE-004', '2026-11-30 14:51:41+03', 5),
-    (7, 1, 2, '+254710000005', 'Mary Wambui',      '2026-11-29 22:49:20+03', 'file',   'CRE-005', '2026-11-30 14:51:41+03', 5),
-    (8, 1, 2, '+254710000006', 'Samuel Kiptoo',    '2026-11-29 22:49:20+03', 'file',   'CRE-006', '2026-11-30 14:51:41+03', 5),
-    (9, 1, 2, '+254710000007', 'Anne Njeri',       '2026-11-29 22:49:20+03', 'file',   'CRE-007', '2026-11-30 14:51:41+03', 5),
-    (10, 1, 2, '+254710000008', 'David Mwangi',    '2026-11-29 22:49:20+03', 'file',   'CRE-008', '2026-11-30 14:51:41+03', 5);
+    (5, '+254700000006', 'Moses Njoroge',    '2026-11-29 22:49:20+03', 'manual', '2026-11-29 22:49:20+03', NULL), -- TracPrac tech admin
+    (3, '+254700000004', 'Grace Wanjiru',     '2026-11-29 22:49:20+03', 'manual', '2026-11-29 22:49:20+03', NULL), -- customer
+    (1, '+254700000001', 'Amina Otieno',      '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5), -- parcel_ops_manager
+    (2, '+254700000002', 'Joseph Kimani',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5), -- vehicle_crew
+    (4, '+254700000005', 'Faith Achieng',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5), -- depot_handler
+    (6, '+254710000004', 'Peter Omondi',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (7, '+254710000005', 'Mary Wambui',      '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (8, '+254710000006', 'Samuel Kiptoo',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (9, '+254710000007', 'Anne Njeri',       '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (10, '+254710000008', 'David Mwangi',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5);
+
+-- Belonging ----------------------------------------------------------------
+-- The SACCO each person belongs to, and the role they hold there. The
+-- registry external id belongs to the BELONGING (it is that SACCO's id for
+-- the person), so it moved here with it.
+--
+-- source='import': the reference-data pipeline is how these people arrived.
+-- The finer provenance (api / file / manual) stays on the global user row.
+INSERT INTO sacco_memberships (user_id, sacco_id, role_id, source, external_id, imported_at, imported_by)
+SELECT m.user_id, 1, r.id, 'import', m.external_id, '2026-11-30 14:51:41+03', 5
+FROM (VALUES
+    (1::bigint,  'parcel_ops_manager', 'CRE-002'::text),
+    (2::bigint,  'vehicle_crew',       'CRE-001'::text),
+    (3::bigint,  'customer',           NULL::text),
+    (4::bigint,  'depot_handler',      'CRE-003'::text),
+    (6::bigint,  'vehicle_crew',       'CRE-004'::text),
+    (7::bigint,  'vehicle_crew',       'CRE-005'::text),
+    (8::bigint,  'vehicle_crew',       'CRE-006'::text),
+    (9::bigint,  'vehicle_crew',       'CRE-007'::text),
+    (10::bigint, 'vehicle_crew',       'CRE-008'::text)
+) AS m(user_id, role_name, external_id)
+JOIN roles r ON r.name = m.role_name;
+
+-- TracPrac's own staff: there is no SACCO to point at, because a tech
+-- admin serves every SACCO.
+INSERT INTO platform_staff (user_id, role_id)
+SELECT 5, r.id FROM roles r WHERE r.name = 'tech_admin';
 
 -- Reference data --------------------------------------------------------
 -- The pilot registry (demo/pilot-registry/csv) mirrored in, the way the

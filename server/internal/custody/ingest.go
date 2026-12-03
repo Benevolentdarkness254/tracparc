@@ -49,13 +49,15 @@ type Result struct {
 }
 
 // eventRoles is the authority matrix: which roles may record which event.
-// Reconciled with ANCHOR §8 (stakeholder roles): senders register; depot
-// handlers confirm prices and payments at the counter and check ownership
-// at pickup; crews record transit and handovers; observers and tech_admins
-// never originate custody events. The rule lives HERE, in the ingestion
-// pipeline, not in the HTTP handler — a rule in a handler is not enforced.
+// Reconciled with ANCHOR §8 (stakeholder roles): customers register parcels
+// (the 'customer' role is the identity-wide role — sender and recipient are
+// per-parcel labels, not roles); depot handlers confirm prices and payments
+// at the counter and check ownership at pickup; crews record transit and
+// handovers; observers and tech_admins never originate custody events. The
+// rule lives HERE, in the ingestion pipeline, not in the HTTP handler — a
+// rule in a handler is not enforced.
 var eventRoles = map[string][]string{
-	Registered:       {"sender", "depot_handler", "parcel_ops_manager"},
+	Registered:       {"customer", "depot_handler", "parcel_ops_manager"},
 	PriceConfirmed:   {"depot_handler", "parcel_ops_manager"},
 	PaymentConfirmed: {"depot_handler", "parcel_ops_manager"},
 	IDIssued:         {"depot_handler", "parcel_ops_manager"},

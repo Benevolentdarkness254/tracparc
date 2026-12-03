@@ -73,6 +73,19 @@ export default function LoyaltyScreen() {
               testID="loyalty-discount"
             />
           </Card>
+          {data.accounts && data.accounts.length > 1 ? (
+            <Card testID="loyalty-accounts">
+              <Text style={[type.labelMd, { color: colors.onSurface }]}>Per SACCO</Text>
+              {data.accounts.map((account) => (
+                <DataRow
+                  key={account.sacco_id}
+                  label={account.sacco_name}
+                  value={`${account.points} points · ${account.tier}`}
+                  testID={`loyalty-account-${account.sacco_id}`}
+                />
+              ))}
+            </Card>
+          ) : null}
           {data.next_tier ? (
             <ProgressBar
               progress={

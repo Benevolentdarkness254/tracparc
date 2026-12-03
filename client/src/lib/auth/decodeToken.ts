@@ -1,12 +1,25 @@
 // Pure-JS base64url decode for JWT claims. Hermes/JSC don't reliably expose
 // atob, and we must not pull a dependency for ~10 lines. Payload claims
-// (sub/sacco/role) are ASCII, so a byte-oriented decode is sufficient.
+// (sub/sacco/role/scope) are ASCII, so a byte-oriented decode is sufficient.
 export interface AccessClaims {
   sub: string; // user id
-  sacco: string; // sacco id
+  sacco: string; // sacco id (0 for a customer: their records span SACCOs)
   role: string;
+  // scope says which world the session acts in (D17): a SACCO staff role is
+  // locked to one tenant, a customer's records span every SACCO they belong
+  // to, and TracPrac's tech admin serves the whole platform. Older tokens
+  // carry no claim, so scopeForRole fills the default.
+  scope: string;
   exp?: number;
   typ?: string;
+}
+
+// Scope defaults. The server signs `scope` explicitly; this mirror keeps the
+// client usable against a token minted before the claim existed.
+export function scopeForRole(role: string): string {
+  if (role === 'customer') return 'network';
+  if (role === 'tech_admin') return 'platform';
+  return 'tenant';
 }
 
 const B64 =
@@ -57,6 +70,7 @@ export function decodeAccessClaims(token: string): AccessClaims | null {
       sub: obj.sub,
       sacco: obj.sacco,
       role: obj.role,
+      scope: typeof obj.scope === 'string' ? obj.scope : scopeForRole(obj.role),
       exp: typeof obj.exp === 'number' ? obj.exp : undefined,
       typ: typeof obj.typ === 'string' ? obj.typ : undefined,
     };

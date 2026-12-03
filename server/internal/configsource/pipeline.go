@@ -3,7 +3,6 @@ package configsource
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -11,33 +10,79 @@ import (
 	"tracparc/server/internal/db"
 )
 
-// table returns the target table and its selectable columns for a domain.
-// staff/crew both resolve identity into users; crew additionally writes
-// crew_members. Rates target price_rates.
-func target(d Domain) (table string, columns string) {
-	// imported_at is deliberately NOT selected: it is a timestamptz we never
-	// surface as a Row field (comparable() strips provenance for diffing), and
-	// scanning it into a string fails in pgx binary mode.
+// targetSpec describes where a domain's live mirror lives: the FROM clause,
+// the selected columns in scan order, the predicate that means "still active",
+// and the ordering.
+//
+// Crew and Staff are the special cases. The PERSON lives in the global users
+// table; the BELONGING — the role they hold at THIS SACCO — lives in
+// sacco_memberships (D17). Their read side therefore joins the two, and the
+// row id is the membership id.
+//
+// imported_at is deliberately NOT selected anywhere: it is a timestamptz we
+// never surface as a Row field (comparable() compares business fields only),
+// and scanning it into a string fails in pgx binary mode.
+type targetSpec struct {
+	from    string
+	columns string
+	active  string
+	orderBy string
+}
+
+// target returns the live-mirror spec for a domain. staff/crew both resolve
+// identity into a membership; crew additionally writes crew_members. Rates
+// target price_rates.
+func target(d Domain) targetSpec {
 	switch d {
 	case Depots:
-		return "depots", "id, name, source, external_id"
+		return targetSpec{
+			from:    "depots",
+			columns: "id, name, source, external_id",
+			active:  "retired_at IS NULL",
+			orderBy: "id",
+		}
 	case Routes:
-		return "routes", "id, origin, destination, stages, source, external_id"
+		return targetSpec{
+			from:    "routes",
+			columns: "id, origin, destination, stages, source, external_id",
+			active:  "retired_at IS NULL",
+			orderBy: "id",
+		}
 	case Vehicles:
-		return "vehicles", "id, plate, capacity_kg, source, external_id"
+		return targetSpec{
+			from:    "vehicles",
+			columns: "id, plate, capacity_kg, source, external_id",
+			active:  "retired_at IS NULL",
+			orderBy: "id",
+		}
 	case Crew, Staff:
-		return "users", "id, name, phone, source, external_id"
+		// Customer memberships are excluded: a customer belongs to the
+		// customer network, not to the SACCO's staff roster, and the roster
+		// feeds crew and depot pickers. The role comes from the belonging.
+		return targetSpec{
+			from: `sacco_memberships m
+                   JOIN users u ON u.id = m.user_id
+                   JOIN roles r ON r.id = m.role_id`,
+			columns: "m.id, u.name, u.phone, r.name, m.source, m.external_id",
+			active:  "m.retired_at IS NULL AND u.retired_at IS NULL AND r.name <> 'customer'",
+			orderBy: "m.id",
+		}
 	case Rates:
-		return "price_rates", "id, destination, size_class, fee, source, external_id"
+		return targetSpec{
+			from:    "price_rates",
+			columns: "id, destination, size_class, fee, source, external_id",
+			active:  "retired_at IS NULL",
+			orderBy: "id",
+		}
 	}
-	return "", ""
+	return targetSpec{}
 }
 
 // loadActive reads the live mirror's active (non-retired) rows keyed by the
 // domain's natural key. Runs inside the caller's RLS-scoped transaction.
 func loadActive(ctx context.Context, tx db.Tx, d Domain) (map[string]Row, error) {
-	table, cols := target(d)
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE retired_at IS NULL", cols, table)
+	t := target(d)
+	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s", t.columns, t.from, t.active)
 	rows, err := tx.Query(ctx, q)
 	if err != nil {
 		return nil, err
@@ -98,13 +143,16 @@ func scanRow(d Domain, rows pgx.Rows) (Row, error) {
 			r["external_id"] = *ext
 		}
 	case Crew, Staff:
+		// id is the membership id, name/phone the person's, role the one they
+		// hold at this SACCO, and source/external_id the provenance of the
+		// belonging (D17: the external id is the SACCO's id for a person).
 		var id int64
-		var name, phone, source string
+		var name, phone, role, source string
 		var ext *string
-		if err := rows.Scan(&id, &name, &phone, &source, &ext); err != nil {
+		if err := rows.Scan(&id, &name, &phone, &role, &source, &ext); err != nil {
 			return nil, err
 		}
-		r["name"], r["phone"], r["source"] = name, phone, source
+		r["name"], r["phone"], r["role"], r["source"] = name, phone, role, source
 		r["id"] = fmt.Sprint(id)
 		if ext != nil {
 			r["external_id"] = *ext
@@ -126,12 +174,35 @@ func scanRow(d Domain, rows pgx.Rows) (Row, error) {
 	return r, nil
 }
 
+// businessColumns lists the fields that make up a row's DATA, per domain.
+// The diff compares exactly these, so provenance (source, imported_at,
+// imported_by) and source-only columns never show up as phantom updates.
+//
+// The Crew/Staff rows carry the columns a SACCO registry publishes beyond the
+// identity (vehicle_plate, depot_name). The mirror does not store them, so
+// comparing them would mark every imported row as changed forever.
+func businessColumns(d Domain) []string {
+	switch d {
+	case Depots:
+		return []string{"name"}
+	case Routes:
+		return []string{"origin", "destination", "stages"}
+	case Vehicles:
+		return []string{"plate", "capacity_kg"}
+	case Crew, Staff:
+		return []string{"name", "phone", "role"}
+	case Rates:
+		return []string{"destination", "size_class", "fee"}
+	}
+	return nil
+}
+
 // comparable normalises field values so formatting differences (e.g. "450"
 // vs "450.00", plate spacing) do not show up as false updates.
 func comparable(d Domain, r Row) Row {
 	out := Row{}
-	for k, v := range r {
-		out[k] = strings.TrimSpace(v)
+	for _, k := range businessColumns(d) {
+		out[k] = strings.TrimSpace(r[k])
 	}
 	switch d {
 	case Vehicles:
@@ -142,12 +213,12 @@ func comparable(d Domain, r Row) Row {
 		if f, ok := parseNum(r["fee"]); ok {
 			out["fee"] = fmt.Sprintf("%.2f", f)
 		}
+	case Crew, Staff:
+		// The role is compared after the same defaulting the write path
+		// applies, so a source row with no role column never looks like a
+		// change against a live membership that already has one.
+		out["role"] = importRole(d, r)
 	}
-	// identity/provenance fields are not business data for change detection
-	delete(out, "id")
-	delete(out, "source")
-	delete(out, "imported_at")
-	delete(out, "imported_by")
 	return out
 }
 
@@ -310,32 +381,40 @@ func RetireRows(ctx context.Context, tx db.Tx, saccoID, actorID int64, d Domain,
 	return nil
 }
 
-// retireUser retires a person by phone (the Crew/Staff natural key). The id is
-// read BEFORE the UPDATE because crew_members is keyed on user_id and only a
-// still-active person may be retired. For crew the associated crew_members row is
-// retired as well — upsert writes one when the source supplies an external_id,
-// and leaving it active would keep the person in crew pickers and block a clean
-// re-import of the same (sacco, user_id).
+// retireUser ends a person's BELONGING at this SACCO, never the person
+// itself: a customer who also deals with another SACCO keeps their account
+// there, and the custody log still points at their id (D2, D17). It goes
+// through the import_retire_person door because the app role may not retire a
+// membership directly.
+//
+// The person id is resolved FIRST, through the door, because crew_members is
+// keyed on user_id and only an active person may be retired. The lookup
+// ignores the belonging, so a retry after a dropped connection still finds
+// the person and still retires the crew row (D8).
 func retireUser(ctx context.Context, tx db.Tx, saccoID int64, d Domain, row Row) error {
 	phone := row["phone"]
-	var userID int64
-	err := tx.QueryRow(ctx, `SELECT id FROM users
-		WHERE sacco_id=$1 AND phone=$2 AND retired_at IS NULL`, saccoID, phone).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // already retired or never active — retry is safe (D8)
-	}
-	if err != nil {
+	var userID *int64
+	if err := tx.QueryRow(ctx, `SELECT user_id_by_phone($1)`, phone).Scan(&userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE users SET retired_at=now()
-		WHERE sacco_id=$1 AND id=$2 AND retired_at IS NULL`, saccoID, userID); err != nil {
+	if userID == nil {
+		return nil // unknown phone — nothing to retire
+	}
+	var retired bool
+	if err := tx.QueryRow(ctx, `SELECT import_retire_person($1,$2)`, phone, saccoID).Scan(&retired); err != nil {
 		return err
 	}
 	if d == Crew {
-		_, err = tx.Exec(ctx, `UPDATE crew_members SET retired_at=now()
-			WHERE sacco_id=$1 AND user_id=$2 AND retired_at IS NULL`, saccoID, userID)
+		// The crew roster row must go too: upsert writes one when the source
+		// supplies an external_id, and leaving it active would keep the
+		// person in crew pickers and block a clean re-import of the same
+		// (sacco, user_id).
+		if _, err := tx.Exec(ctx, `UPDATE crew_members SET retired_at=now()
+			WHERE sacco_id=$1 AND user_id=$2 AND retired_at IS NULL`, saccoID, *userID); err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 // upsert inserts a config row, or updates its mutable business fields by
@@ -377,21 +456,19 @@ func upsert(ctx context.Context, tx db.Tx, saccoID, actorID int64, d Domain, src
 		_, err := tx.Exec(ctx, `INSERT INTO vehicles (sacco_id,plate,capacity_kg,source,external_id,imported_by) VALUES ($1,$2,$3,$4,$5,$6)`, saccoID, plate, cap, string(src), extArg, importedBy)
 		return err
 	case Staff:
-		return upsertUser(ctx, tx, saccoID, actorID, src, row, extArg, importedBy, update)
+		_, err := upsertUser(ctx, tx, saccoID, actorID, src, d, row, extArg, importedBy, update)
+		return err
 	case Crew:
-		if err := upsertUser(ctx, tx, saccoID, actorID, src, row, extArg, importedBy, update); err != nil {
+		uid, err := upsertUser(ctx, tx, saccoID, actorID, src, d, row, extArg, importedBy, update)
+		if err != nil {
 			return err
 		}
 		// crew_members links the person to this SACCO with their own external id.
 		if row["external_id"] == "" {
 			return nil
 		}
-		var uid int64
-		if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE phone=$1 AND retired_at IS NULL`, row["phone"]).Scan(&uid); err != nil {
-			return err
-		}
 		var crewExt any = row["external_id"]
-		_, err := tx.Exec(ctx, `INSERT INTO crew_members (sacco_id,user_id,name,source,external_id,imported_by)
+		_, err = tx.Exec(ctx, `INSERT INTO crew_members (sacco_id,user_id,name,source,external_id,imported_by)
 			VALUES ($1,$2,$3,$4,$5,$6)
 			ON CONFLICT DO NOTHING`, saccoID, uid, row["name"], string(src), crewExt, importedBy)
 		return err
@@ -408,18 +485,43 @@ func upsert(ctx context.Context, tx db.Tx, saccoID, actorID int64, d Domain, src
 	return fmt.Errorf("unsupported domain %s", d)
 }
 
-func upsertUser(ctx context.Context, tx db.Tx, saccoID, actorID int64, src Source, row Row, extArg, importedBy any, update bool) error {
-	if update {
-		_, err := tx.Exec(ctx, `UPDATE users SET name=$3, source=$4, external_id=COALESCE($5,external_id), imported_at=now(), imported_by=$6
-			WHERE sacco_id=$1 AND phone=$2 AND retired_at IS NULL`, saccoID, row["phone"], row["name"], string(src), extArg, importedBy)
-		return err
+// upsertUser creates or re-points a person and their belonging at this SACCO.
+//
+// The PERSON is global: one row per phone, for the whole platform. The
+// BELONGING is per SACCO and carries the role (D17). The app role has no
+// INSERT policy on users — a person arrives through a door, not through a
+// table write — so the write goes through the import_person door, which is
+// where the authorisation actually lives.
+//
+// The role comes from the source row. tech_admin is NOT importable: TracPrac's
+// own staff are provisioned by the platform, never by a SACCO's roster file.
+//
+// It returns the global user id so the Crew branch can link crew_members.
+func upsertUser(ctx context.Context, tx db.Tx, saccoID, actorID int64, src Source,
+	d Domain, row Row, extArg, importedBy any, update bool) (int64, error) {
+	var userID int64
+	err := tx.QueryRow(ctx,
+		`SELECT import_person($1::text,$2::text,$3::bigint,$4::text,$5::text,$6::text,$7::bigint,$8::boolean)`,
+		row["phone"], row["name"], saccoID, importRole(d, row), string(src), extArg, importedBy, update,
+	).Scan(&userID)
+	return userID, err
+}
+
+// importRole resolves the role a reference-data row assigns.
+//
+// A blank cell falls back to the domain's default, and the SAME rule is used
+// by the validator, the diff and the write — the three must never disagree.
+//
+//   - crew: a crew row is a rider, so vehicle_crew.
+//   - staff: a staff row with no role is treated as a CUSTOMER of that SACCO.
+//     It is the conservative reading: a blank cell must never hand out
+//     operational authority nobody asked for.
+func importRole(d Domain, r Row) string {
+	if role := strings.TrimSpace(r["role"]); role != "" {
+		return role
 	}
-	// A person may already exist from seed/manual entry under this phone; give
-	// them a role via the caller-created user in seed flows. We only update
-	// provenance here when update=true; new users must be provisioned with an
-	// explicit role, so staff imports require the caller to pre-assign roles.
-	_, err := tx.Exec(ctx, `INSERT INTO users (sacco_id,role_id,phone,name,source,external_id,imported_by)
-		SELECT $1, r.id, $2, $3, $4, $5, $6 FROM roles r WHERE r.name='recipient'
-		ON CONFLICT (phone) DO NOTHING`, saccoID, row["phone"], row["name"], string(src), extArg, importedBy)
-	return err
+	if d == Crew {
+		return "vehicle_crew"
+	}
+	return "customer"
 }

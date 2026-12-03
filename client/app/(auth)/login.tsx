@@ -214,6 +214,20 @@ export default function Login() {
           Sign in with a code instead
         </Text>
       </Pressable>
+      {/* The public door (D18): a customer needs no invitation, so the way in
+          must be visible on the sign-in screen, not buried behind a QR code
+          only a SACCO counter can show. */}
+      <Pressable
+        onPress={() => router.push('/saccos')}
+        disabled={busy}
+        testID="login-create-account"
+        accessibilityRole="button"
+        style={styles.otpLink}
+      >
+        <Text style={[type.labelMd, { color: colors.primary, fontWeight: '600' }]}>
+          New here? Create an account
+        </Text>
+      </Pressable>
       <View style={styles.themeRow}>
         <ThemeToggle />
       </View>

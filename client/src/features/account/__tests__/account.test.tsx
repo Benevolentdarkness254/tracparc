@@ -32,26 +32,50 @@ jest.mock('../../../lib/api/endpoints', () => ({
 
 jest.mock('../../../lib/auth/authStore', () => ({ useAuthStore: jest.fn() }));
 
+// The account reads where the person belongs (D17). A customer may hold one
+// membership per SACCO; the screen names it on the SACCO row.
+jest.mock('../useMemberships', () => ({
+  useMemberships: () => ({
+    data: {
+      memberships: [
+        {
+          sacco_id: 1,
+          sacco_name: 'Test Umoja Shuttle',
+          role: 'customer',
+          source: 'seed',
+          status: 'active',
+          created_at: '2026-11-30T13:51:04Z',
+        },
+      ],
+      platform: false,
+      current: { scope: 'network', role: 'customer' },
+    },
+  }),
+}));
+
 const mockedGetMyProfile = endpoints.getMyProfile as jest.Mock;
 const mockedPostIssueReport = endpoints.postIssueReport as jest.Mock;
 const mockUseAuthStore = useAuthStore as unknown as jest.Mock;
 
 const mockClear = jest.fn();
-const mockIdentity: { current: { userId: string; saccoId: string; role: string } | null } = {
-  current: { userId: '3', saccoId: '1', role: 'sender' },
+const mockIdentity: {
+  current: { userId: string; saccoId: string; role: string; scope: string } | null;
+} = {
+  current: { userId: '3', saccoId: '0', role: 'customer', scope: 'network' },
 };
 
 const profile = {
   user_id: 3,
   name: 'Grace Wanjiru',
   phone: '+254700000004',
-  role: 'sender',
-  sacco_id: 1,
+  role: 'customer',
+  sacco_id: 0,
+  scope: 'network',
 };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockIdentity.current = { userId: '3', saccoId: '1', role: 'sender' };
+  mockIdentity.current = { userId: '3', saccoId: '0', role: 'customer', scope: 'network' };
   mockUseAuthStore.mockImplementation((selector: (s: unknown) => unknown) =>
     selector({ identity: mockIdentity.current, clear: mockClear }),
   );
@@ -67,8 +91,9 @@ describe('account screen', () => {
     // RNTL matches the whole rendered text, so the DataRow label is part of it.
     expect(getByTestId('account-detail-name')).toHaveTextContent(/Grace Wanjiru/);
     expect(getByTestId('account-detail-phone')).toHaveTextContent(/\+254700000004/);
-    expect(getByTestId('account-detail-role')).toHaveTextContent(/Sender/);
-    expect(getByTestId('account-detail-sacco')).toHaveTextContent(/1/);
+    expect(getByTestId('account-detail-role')).toHaveTextContent(/Customer/);
+    expect(getByTestId('account-detail-sacco')).toHaveTextContent(/Test Umoja Shuttle/);
+    expect(getByTestId('account-detail-scope')).toHaveTextContent(/Customer network/);
     expect(getByTestId('account-avatar')).toBeTruthy();
   });
 

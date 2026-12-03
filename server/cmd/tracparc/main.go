@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +52,11 @@ type identity struct {
 	UserID  int64
 	SACCOID int64
 	Role    string
+	// Scope says WHICH WORLD the session acts in (D17): "tenant" for SACCO
+	// staff locked to one SACCO, "network" for a customer whose records span
+	// every SACCO they belong to, "platform" for TracPrac's own staff. The
+	// role says what they may DO; the scope says where.
+	Scope string
 	// OTPVerifiedAt is the JWT's `suv` claim: when the caller last
 	// completed an OTP verification. Zero means the session came from a
 	// password login (or DevAuth) and is too old for step-up gated actions.
@@ -79,6 +85,19 @@ type apiError struct {
 }
 
 func (e *apiError) Error() string { return e.msg }
+
+// respondError maps a handler error onto the wire. A domain rejection
+// (apiError) keeps its status and message; anything else is logged and
+// masked as a 500 so internals never leak.
+func respondError(c *gin.Context, err error, what string) {
+	var apiErr *apiError
+	if errors.As(err, &apiErr) {
+		c.JSON(apiErr.status, gin.H{"error": apiErr.msg})
+		return
+	}
+	slog.Error(what, "err", err)
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+}
 
 func main() {
 	// -health turns the binary into its own health probe: it GETs the
@@ -253,6 +272,18 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 	}
 	r.POST("/v1/auth/otp", rateLimit(5, cfg.DisableRateLimit), requestOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
 	r.POST("/v1/auth/otp/verify", rateLimit(10, cfg.DisableRateLimit), verifyOtp(pool))
+	// Public customer onboarding (D18): the directory, one SACCO profile,
+	// and the signup exchange. All anonymous by design; the OTP is the
+	// proof of phone ownership, and the signup door assigns only the
+	// customer role.
+	r.GET("/v1/saccos", rateLimit(60, cfg.DisableRateLimit), listPublicSaccos(pool))
+	r.GET("/v1/saccos/:slug", rateLimit(60, cfg.DisableRateLimit), getPublicSacco(pool))
+	r.POST("/v1/auth/signup/verify", rateLimit(10, cfg.DisableRateLimit), signupVerify(pool))
+	// Staff onboarding (D19) is invitation-only. The token identifies the
+	// invitation; the OTP still proves the invitation's phone. Both are
+	// anonymous because the invitee has no session yet.
+	r.POST("/v1/auth/staff/otp", rateLimit(5, cfg.DisableRateLimit), staffInvitationOtp(pool, cfg.DevAuth, cfg.ExposeOTP, otpSender))
+	r.POST("/v1/auth/staff/accept", rateLimit(10, cfg.DisableRateLimit), staffInvitationAccept(pool))
 	r.POST("/v1/auth/login", rateLimit(10, cfg.DisableRateLimit), loginWithPassword(pool, cfg))
 	r.POST("/v1/auth/refresh", rateLimit(30, cfg.DisableRateLimit), refreshSession(pool, cfg))
 	r.GET("/v1/track/:code", rateLimit(60, cfg.DisableRateLimit), getPublicParcel(pool))
@@ -290,6 +321,26 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		// append-only and tenant-scoped on its own. Any signed-in user may
 		// raise one; only the technical admins and the ops manager read them.
 		v1.GET("/my/profile", myProfile(pool))
+		// Session scopes (D17): what the caller belongs to, and moving the
+		// session between those workspaces. The platform SACCO list is the
+		// tech admin's tenant picker and is scope-gated inside the handler.
+		v1.GET("/my/memberships", myMemberships(pool))
+		v1.POST("/my/join-sacco", joinSacco(pool))
+		v1.POST("/auth/switch-workspace", switchWorkspace(pool))
+		v1.GET("/admin/saccos", listPlatformSaccos(pool))
+		// Staff onboarding (D19): an ops manager authorises its own SACCO's
+		// roles; a tech admin may name any SACCO. Invitations are listed and
+		// revoked in the tenant; retirement ends the belonging, never the
+		// person (D2, D17).
+		v1.GET("/admin/staff/invitations", listInvitations(pool))
+		v1.POST("/admin/staff/invitations", createInvitation(pool))
+		v1.POST("/admin/staff/invitations/:id/revoke", revokeInvitation(pool))
+		v1.POST("/admin/staff/retire/:userId", retireStaff(pool))
+		// The SACCO's public profile and the counter QR/link. The profile is
+		// tenant-scoped by RLS; the slug is stable because it is published.
+		v1.GET("/admin/sacco/profile", getSaccoProfile(pool))
+		v1.PUT("/admin/sacco/profile", putSaccoProfile(pool))
+		v1.GET("/admin/sacco/onboarding-link", getOnboardingLink(pool))
 		v1.POST("/issue-reports", postIssueReport(pool))
 		v1.GET("/admin/issue-reports", listIssueReports(pool))
 
@@ -356,6 +407,9 @@ func postEvents(pool *db.Pool) gin.HandlerFunc {
 	// in one round trip after reconnecting.
 	type request struct {
 		Events []custody.Event `json:"events"`
+		// A network-scoped customer's token names no SACCO; the outbox
+		// flush says which SACCO this batch belongs to. Staff omit it.
+		SACCOID int64 `json:"sacco_id"`
 	}
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -364,10 +418,15 @@ func postEvents(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		saccoID, err := writeSacco(c.Request.Context(), pool, id, req.SACCOID)
+		if err != nil {
+			respondError(c, err, "events sacco")
+			return
+		}
 		results := make([]custody.Result, 0, len(req.Events))
 		for _, ev := range req.Events {
 			res, err := custody.Ingest(c.Request.Context(), pool,
-				id.SACCOID, id.UserID, id.Role, ev)
+				saccoID, id.UserID, id.Role, ev)
 			if err != nil {
 				slog.Error("ingest", "event_uuid", ev.EventUUID, "err", err)
 				res = custody.Result{EventUUID: ev.EventUUID, Error: "internal error"}
@@ -496,9 +555,19 @@ func getParcel(pool *db.Pool) gin.HandlerFunc {
 
 // requestOtp issues a code for a phone. One live code per phone: a new
 // request replaces the old one (and resets the attempt counter).
+//
+// The issue policy (D18) is enforced in the same INSERT: at most one code
+// per 60 seconds and five per rolling hour, per phone. Doing it in SQL keeps
+// the counters where they are auditable and survives a process restart;
+// an app-level counter would reset with the binary. When the policy refuses,
+// the statement returns no row — deliberately indistinguishable from any
+// other refusal, so the endpoint never confirms whether a phone exists.
 func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gin.HandlerFunc {
 	type request struct {
 		Phone string `json:"phone" binding:"required"`
+		// "signup" issues a code for creating an account; "signin" (the
+		// default) covers ordinary sign-in and step-up verification.
+		Purpose string `json:"purpose"`
 	}
 	return func(c *gin.Context) {
 		var req request
@@ -506,15 +575,20 @@ func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gi
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		plain, hash := auth.NewCode()
-		_, err := pool.Exec(c.Request.Context(), `
-                        INSERT INTO otp_codes (phone, code_hash, expires_at)
-                        VALUES ($1, $2, now() + make_interval(secs => $3))
-                        ON CONFLICT (phone) DO UPDATE
-                          SET code_hash = EXCLUDED.code_hash,
-                              attempts = 0,
-                              expires_at = EXCLUDED.expires_at`,
-			req.Phone, hash, auth.CodeTTL.Seconds())
+		purpose := req.Purpose
+		if purpose == "" {
+			purpose = "signin"
+		}
+		if !otpPurposes[purpose] {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown purpose"})
+			return
+		}
+		plain, err := issueOtp(c.Request.Context(), pool, req.Phone, purpose)
+		if errors.Is(err, pgx.ErrNoRows) {
+			c.Header("Retry-After", "60")
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many codes requested — try again shortly"})
+			return
+		}
 		if err != nil {
 			slog.Error("otp insert", "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -529,7 +603,7 @@ func requestOtp(pool *db.Pool, devAuth, exposeOTP bool, sender notify.Sender) gi
 		// Deliver the OTP over SMS when Twilio is configured. Failure is logged
 		// without leaking the code so the endpoint stays non-enumerable.
 		if sender != nil {
-			body := fmt.Sprintf("TracPrac: your sign-in code is %s (expires in 5 minutes)", plain)
+			body := fmt.Sprintf("TracPrac: your verification code is %s (expires in 5 minutes)", plain)
 			if err := sender.Send(c.Request.Context(), "sms", req.Phone, body); err != nil {
 				slog.Error("otp sms", "phone", req.Phone, "err", err)
 			}
@@ -579,10 +653,11 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			var codeHash string
 			var attempts int
 			var expiresAt time.Time
+			var storedPurpose string
 			err := tx.QueryRow(c.Request.Context(), `
-                                SELECT code_hash, attempts, expires_at
+                                SELECT code_hash, attempts, expires_at, purpose
                                 FROM otp_codes WHERE phone = $1`, req.Phone).
-				Scan(&codeHash, &attempts, &expiresAt)
+				Scan(&codeHash, &attempts, &expiresAt, &storedPurpose)
 			if errors.Is(err, pgx.ErrNoRows) {
 				outcome = outInvalidCode
 				return nil // commit: nothing to count
@@ -590,8 +665,10 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
+			// A signup code is not a sign-in code (D18): spending it here
+			// would let the signup form's proof open an existing account.
 			if attempts >= 5 || time.Now().After(expiresAt) ||
-				auth.Hash(req.Code) != codeHash {
+				storedPurpose != "signin" || auth.Hash(req.Code) != codeHash {
 				_, _ = tx.Exec(c.Request.Context(),
 					`UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1`,
 					req.Phone)
@@ -602,7 +679,7 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			// Consume the code, guarded by its hash so two concurrent
 			// verifies cannot both win.
 			tag, err := tx.Exec(c.Request.Context(),
-				`DELETE FROM otp_codes WHERE phone = $1 AND code_hash = $2`,
+				`DELETE FROM otp_codes WHERE phone = $1 AND code_hash = $2 AND purpose = 'signin'`,
 				req.Phone, codeHash)
 			if err != nil {
 				return err
@@ -613,15 +690,22 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 			}
 
 			var userID, saccoID int64
-			var role string
+			var role, scope string
 			err = tx.QueryRow(c.Request.Context(), `
-                                SELECT user_id, sacco_id, role
+                                SELECT user_id, sacco_id, role, scope
                                 FROM login_identity($1::text, NULL::bigint)`, req.Phone).
-				Scan(&userID, &saccoID, &role)
+				Scan(&userID, &saccoID, &role, &scope)
 			if errors.Is(err, pgx.ErrNoRows) {
 				outcome = outNotProvisioned
 				return nil
 			}
+			if err != nil {
+				return err
+			}
+			// The door answers "which workspace is this person's DEFAULT".
+			// A platform session still names one SACCO so the tenant-scoped
+			// endpoints work; a customer session names none.
+			saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
 			if err != nil {
 				return err
 			}
@@ -644,7 +728,7 @@ func verifyOtp(pool *db.Pool) gin.HandlerFunc {
 				}
 				refresh = plain
 			}
-			access, err = auth.IssueAccessSU(userID, saccoID, role, time.Now())
+			access, err = auth.IssueAccessSU(userID, saccoID, role, scope, time.Now())
 			return err
 		})
 		if err != nil {
@@ -699,14 +783,18 @@ func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 			}
 
 			var saccoID int64
-			var role string
+			var role, scope string
 			err = tx.QueryRow(c.Request.Context(), `
-                                SELECT sacco_id, role
+                                SELECT sacco_id, role, scope
                                 FROM login_identity(NULL::text, $1::bigint)`, userID).
-				Scan(&saccoID, &role)
+				Scan(&saccoID, &role, &scope)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errInvalidCode // the user no longer exists
 			}
+			if err != nil {
+				return err
+			}
+			saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
 			if err != nil {
 				return err
 			}
@@ -739,7 +827,7 @@ func refreshSession(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 				return err
 			}
 			refresh = plain
-			access, err = auth.IssueAccess(userID, saccoID, role)
+			access, err = auth.IssueAccess(userID, saccoID, role, scope)
 			return err
 		})
 
@@ -780,26 +868,26 @@ func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 			return
 		}
 		var userID, saccoID int64
-		var role string
+		var role, scope string
 		var hash *string
 		var failedAttempts int
 		var lockedUntil, lastOtp *time.Time
 		err := db.InTx(c.Request.Context(), pool, func(tx db.Tx) error {
 			var u int64
 			var s int64
-			var r string
+			var r, sc string
 			qerr := tx.QueryRow(c.Request.Context(), `
-                                SELECT user_id, sacco_id, role, password_hash,
+                                SELECT user_id, sacco_id, role, scope, password_hash,
                                        failed_attempts, locked_until, last_otp_verified_at
                                 FROM auth_credentials_by_phone($1)`, req.Phone).
-				Scan(&u, &s, &r, &hash, &failedAttempts, &lockedUntil, &lastOtp)
+				Scan(&u, &s, &r, &sc, &hash, &failedAttempts, &lockedUntil, &lastOtp)
 			if errors.Is(qerr, pgx.ErrNoRows) {
 				return errInvalidCredentials
 			}
 			if qerr != nil {
 				return qerr
 			}
-			userID, saccoID, role = u, s, r
+			userID, saccoID, role, scope = u, s, r, sc
 			return nil
 		})
 		if errors.Is(err, errInvalidCredentials) {
@@ -808,6 +896,12 @@ func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 		}
 		if err != nil {
 			slog.Error("login lookup", "err", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		saccoID, err = sessionWorkspace(c.Request.Context(), pool, saccoID, scope)
+		if err != nil {
+			slog.Error("login workspace", "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
@@ -855,7 +949,7 @@ func loginWithPassword(pool *db.Pool, cfg config.Config) gin.HandlerFunc {
 			}
 			refresh = plain
 			var err error
-			access, err = auth.IssueAccess(userID, saccoID, role)
+			access, err = auth.IssueAccess(userID, saccoID, role, scope)
 			return err
 		})
 		if err != nil {
@@ -1012,6 +1106,10 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 		SenderPhone    string `json:"sender_phone" binding:"required"`
 		RecipientName  string `json:"recipient_name" binding:"required"`
 		RecipientPhone string `json:"recipient_phone" binding:"required"`
+		// A customer is network-scoped (D17) and their token names no
+		// SACCO, so the write says which one it acts in. Staff may omit it:
+		// their session already names exactly one tenant.
+		SACCOID int64 `json:"sacco_id"`
 	}
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1028,18 +1126,23 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusForbidden, gin.H{"error": "vehicle_crew may not create parcels"})
 			return
 		}
+		saccoID, err := writeSacco(c.Request.Context(), pool, id, req.SACCOID)
+		if err != nil {
+			respondError(c, err, "parcel sacco")
+			return
+		}
 
 		code := newParcelCode() // TP-XXXXXXXX, §6.8 seed walkthrough
 		var parcelID int64
 		var rejectReason string
-		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
+		err = db.WithTx(c.Request.Context(), pool, saccoID, func(tx db.Tx) error {
 			err := tx.QueryRow(c.Request.Context(), `
                                 INSERT INTO parcels
                                   (sacco_id, code, route_id, sender_name, sender_phone,
                                    recipient_name, recipient_phone)
                                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                                 RETURNING id`,
-				id.SACCOID, code, req.RouteID,
+				saccoID, code, req.RouteID,
 				req.SenderName, req.SenderPhone,
 				req.RecipientName, req.RecipientPhone).Scan(&parcelID)
 			if err != nil {
@@ -1051,7 +1154,7 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 			// returning nil here would commit a parcel with no custody
 			// record, which is exactly what rule 1 forbids.
 			res, err := custody.IngestTx(c.Request.Context(), tx,
-				id.SACCOID, id.UserID, id.Role,
+				saccoID, id.UserID, id.Role,
 				custody.Event{
 					EventUUID:  newUUID(),
 					ParcelID:   parcelID,
@@ -1072,8 +1175,7 @@ func postParcel(pool *db.Pool) gin.HandlerFunc {
 		case errors.Is(err, errParcelRejected):
 			c.JSON(http.StatusBadRequest, gin.H{"error": rejectReason})
 		case err != nil:
-			slog.Error("parcel create", "err", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			respondError(c, err, "parcel create")
 		default:
 			c.JSON(http.StatusCreated, gin.H{"id": parcelID, "code": code})
 		}
@@ -1179,6 +1281,10 @@ func wideStaffRole(role string) bool {
 
 // myParcels lists the parcels addressed to or from the caller — the
 // user-based view that code lookup (§2.6, §6.4) cannot answer.
+//
+// A customer is not locked to one SACCO (D17), so the list is gathered from
+// every SACCO they belong to; each read still runs in that SACCO's tenant
+// transaction, so RLS still bounds it. Staff read their one tenant.
 func myParcels(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1191,10 +1297,12 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 			Destination string    `json:"destination"`
 			Status      string    `json:"status"`
 			LastEvent   string    `json:"last_event"`
+			SACCOID     int64     `json:"sacco_id"`
+			SACCOName   string    `json:"sacco_name"`
 			CreatedAt   time.Time `json:"created_at"`
 		}
 		out := make([]row, 0, 8)
-		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
+		err := forEachCallerSacco(c.Request.Context(), pool, id, func(tx db.Tx, saccoID int64) error {
 			var phone string
 			if err := tx.QueryRow(c.Request.Context(),
 				`SELECT phone FROM users WHERE id = $1`, id.UserID).Scan(&phone); err != nil {
@@ -1230,12 +1338,14 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
                                        r.destination,
                                        ps.status,
                                        COALESCE(ps.last_event, ''),
+                                       $2::bigint,
+                                       (SELECT name FROM saccos WHERE id = $2::bigint),
                                        p.created_at
                                 FROM parcels p
                                 JOIN parcel_status ps ON ps.parcel_id = p.id
                                 JOIN routes r ON r.id = p.route_id
                                 WHERE $1 = '' OR p.sender_phone = $1 OR p.recipient_phone = $1
-                                ORDER BY p.created_at DESC, p.id DESC`, phone)
+                                ORDER BY p.created_at DESC, p.id DESC`, phone, saccoID)
 			if err != nil {
 				return err
 			}
@@ -1244,7 +1354,7 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 				var r row
 				if err := rows.Scan(&r.ID, &r.Code, &r.MyRole, &r.OtherName,
 					&r.Origin, &r.Destination, &r.Status,
-					&r.LastEvent, &r.CreatedAt); err != nil {
+					&r.LastEvent, &r.SACCOID, &r.SACCOName, &r.CreatedAt); err != nil {
 					return err
 				}
 				out = append(out, r)
@@ -1256,6 +1366,13 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return
 		}
+		// Several SACCOs contributed rows: newest first across all of them.
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+				return out[i].ID > out[j].ID
+			}
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		})
 		c.JSON(http.StatusOK, gin.H{"parcels": out})
 	}
 }
@@ -1265,6 +1382,9 @@ func myParcels(pool *db.Pool) gin.HandlerFunc {
 // ownership check sits here, not in public_track: the public door is
 // world-readable by code on purpose (C5); this route adds the "is it
 // yours" gate. Not-mine answers 404, never 403 — existence must not leak.
+//
+// A customer's parcels span every SACCO they belong to, so the lookup walks
+// those tenants; each step is still an RLS-scoped tenant read.
 func myParcel(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -1274,8 +1394,12 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 			status, lastEvent string
 			lastAt            time.Time
 			timeline          []byte
+			found             bool
 		)
-		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
+		err := forEachCallerSacco(c.Request.Context(), pool, id, func(tx db.Tx, saccoID int64) error {
+			if found {
+				return nil // already answered by an earlier SACCO
+			}
 			// Staff may open any parcel in the SACCO: they register parcels
 			// for customers, so a phone-scoped "mine" check would hide their
 			// own work (same widening as myParcels above). A crew member is
@@ -1308,19 +1432,23 @@ func myParcel(pool *db.Pool) gin.HandlerFunc {
 				}
 			}
 			if !mine {
-				return errParcelNotMine
+				return nil // not in this SACCO; try the next one
 			}
-			return tx.QueryRow(c.Request.Context(),
+			if err := tx.QueryRow(c.Request.Context(),
 				`SELECT status, last_event, last_event_at, timeline
 				 FROM public_track($1)`, code).
-				Scan(&status, &lastEvent, &lastAt, &timeline)
+				Scan(&status, &lastEvent, &lastAt, &timeline); err != nil {
+				return err
+			}
+			found = true
+			return nil
 		})
 		switch {
-		case errors.Is(err, errParcelNotMine):
-			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 		case err != nil:
 			slog.Error("my parcel", "code", code, "err", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		case !found:
+			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 		default:
 			c.JSON(http.StatusOK, gin.H{
 				"code": code, "status": status,
@@ -1499,8 +1627,12 @@ func authenticate(cfg config.Config) gin.HandlerFunc {
 			}
 			// DevAuth stands in for a fresh OTP sign-in so the step-up
 			// gate stays usable in local dev; real JWT sessions carry suv.
+			// The scope follows the role, exactly as a real sign-in would
+			// derive it from the person's memberships.
+			role := c.GetHeader("X-Role")
 			c.Set(identityKey, identity{
-				UserID: uid, SACCOID: sid, Role: c.GetHeader("X-Role"),
+				UserID: uid, SACCOID: sid, Role: role,
+				Scope:         auth.ScopeForRole(role),
 				OTPVerifiedAt: time.Now(),
 			})
 			c.Next()
@@ -1513,13 +1645,14 @@ func authenticate(cfg config.Config) gin.HandlerFunc {
 				gin.H{"error": "authentication required"})
 			return
 		}
-		uid, sid, role, suv, err := auth.ParseAccess(strings.TrimPrefix(h, prefix))
+		uid, sid, role, scope, suv, err := auth.ParseAccess(strings.TrimPrefix(h, prefix))
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized,
 				gin.H{"error": "invalid token"})
 			return
 		}
-		c.Set(identityKey, identity{UserID: uid, SACCOID: sid, Role: role, OTPVerifiedAt: suv})
+		c.Set(identityKey, identity{UserID: uid, SACCOID: sid, Role: role,
+			Scope: scope, OTPVerifiedAt: suv})
 		c.Next()
 	}
 }
@@ -1587,7 +1720,7 @@ func myNotifications(pool *db.Pool) gin.HandlerFunc {
 			LastAttemptAt  *time.Time `json:"last_attempt_at"`
 		}
 		out := make([]row, 0, limit)
-		err := db.WithTx(c.Request.Context(), pool, id.SACCOID, func(tx db.Tx) error {
+		err := forEachCallerSacco(c.Request.Context(), pool, id, func(tx db.Tx, saccoID int64) error {
 			phone, err := callerPhone(c.Request.Context(), tx, id.UserID)
 			if err != nil {
 				return err
@@ -1620,6 +1753,12 @@ func myNotifications(pool *db.Pool) gin.HandlerFunc {
 		if err != nil {
 			respondErr(c, err, "my notifications failed")
 			return
+		}
+		// Newest first across every SACCO the caller belongs to, and the
+		// page limit still applies to the merged list.
+		sort.SliceStable(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+		if len(out) > limit {
+			out = out[:limit]
 		}
 		c.JSON(http.StatusOK, gin.H{"notifications": out})
 	}
@@ -1683,6 +1822,10 @@ type complaintRow struct {
 // postComplaint lets a customer raise a ticket against a parcel they own
 // (sender or recipient). Ownership is the gate — role is not — because a
 // customer is defined by their relationship to the parcel, not their job.
+//
+// The ticket belongs to the SACCO of the PARCEL, so the write runs in that
+// SACCO's tenant transaction — for a customer, that is whichever of their
+// SACCOs actually holds the parcel (D17: a customer is not locked to one).
 func postComplaint(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
 		ParcelCode  string `json:"parcel_code" binding:"required"`
@@ -1704,8 +1847,12 @@ func postComplaint(pool *db.Pool) gin.HandlerFunc {
 		var (
 			ticketID  int64
 			createdAt time.Time
+			raised    bool
 		)
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, saccoID int64) error {
+			if raised {
+				return nil
+			}
 			phone, err := callerPhone(ctx, tx, id.UserID)
 			if err != nil {
 				return err
@@ -1716,20 +1863,28 @@ func postComplaint(pool *db.Pool) gin.HandlerFunc {
 				WHERE code = $1 AND (sender_phone = $2 OR recipient_phone = $2)`,
 				req.ParcelCode, phone).Scan(&parcelID)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return errParcelNotMine // not mine / not visible: 404, never 403
+				return nil // not in this SACCO; try the next one
 			}
 			if err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, `
+			if err := tx.QueryRow(ctx, `
 				INSERT INTO complaints (sacco_id, parcel_id, raised_by, issue_type, description)
 				VALUES ($1, $2, $3, $4, $5)
 				RETURNING id, created_at`,
-				id.SACCOID, parcelID, id.UserID, req.IssueType, req.Description).
-				Scan(&ticketID, &createdAt)
+				saccoID, parcelID, id.UserID, req.IssueType, req.Description).
+				Scan(&ticketID, &createdAt); err != nil {
+				return err
+			}
+			raised = true
+			return nil
 		})
 		if err != nil {
 			respondErr(c, err, "raise complaint")
+			return
+		}
+		if !raised {
+			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 			return
 		}
 		c.JSON(http.StatusCreated, gin.H{
@@ -1740,16 +1895,18 @@ func postComplaint(pool *db.Pool) gin.HandlerFunc {
 	}
 }
 
-// myComplaints lists the caller's own tickets, newest first.
+// myComplaints lists the caller's own tickets, newest first. A customer's
+// tickets span every SACCO they belong to, so the list is gathered from
+// each of their tenants.
 func myComplaints(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
 		ctx := c.Request.Context()
 		out := make([]complaintRow, 0, 8)
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, saccoID int64) error {
 			rows, err := tx.Query(ctx, `
 				SELECT c.id, p.code, c.issue_type, c.description, c.status,
-				       c.response, c.resolution, au.name,
+				       c.response, c.resolution, COALESCE(au.name, ''),
 				       c.created_at, c.updated_at, c.closed_at
 				FROM complaints c
 				JOIN parcels p ON p.id = c.parcel_id
@@ -1776,6 +1933,12 @@ func myComplaints(pool *db.Pool) gin.HandlerFunc {
 			respondErr(c, err, "my complaints")
 			return
 		}
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+				return out[i].ID > out[j].ID
+			}
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		})
 		c.JSON(http.StatusOK, gin.H{"complaints": out})
 	}
 }
@@ -1792,10 +1955,14 @@ func myComplaint(pool *db.Pool) gin.HandlerFunc {
 		}
 		ctx := c.Request.Context()
 		var r complaintRow
-		err = db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		found := false
+		err = forEachCallerSacco(ctx, pool, id, func(tx db.Tx, saccoID int64) error {
+			if found {
+				return nil
+			}
 			err := tx.QueryRow(ctx, `
 				SELECT c.id, p.code, c.issue_type, c.description, c.status,
-				       c.response, c.resolution, au.name,
+				       c.response, c.resolution, COALESCE(au.name, ''),
 				       c.created_at, c.updated_at, c.closed_at
 				FROM complaints c
 				JOIN parcels p ON p.id = c.parcel_id
@@ -1805,12 +1972,20 @@ func myComplaint(pool *db.Pool) gin.HandlerFunc {
 					&r.Response, &r.Resolution, &r.AssignedName,
 					&r.CreatedAt, &r.UpdatedAt, &r.ClosedAt)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return &apiError{http.StatusNotFound, "complaint not found"}
+				return nil // not in this SACCO; try the next one
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			found = true
+			return nil
 		})
 		if err != nil {
 			respondErr(c, err, "my complaint")
+			return
+		}
+		if !found {
+			c.JSON(http.StatusNotFound, gin.H{"error": "complaint not found"})
 			return
 		}
 		r.Ticket = complaint.Ticket(r.ID)
@@ -1840,11 +2015,12 @@ func listComplaints(pool *db.Pool) gin.HandlerFunc {
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
 			rows, err := tx.Query(ctx, `
 				SELECT c.id, p.code, c.issue_type, c.description, c.status,
-				       c.response, c.resolution, ru.name, ru.phone, c.assigned_to, au.name,
+				       c.response, c.resolution, COALESCE(ru.name, ''), COALESCE(ru.phone, ''),
+				       c.assigned_to, COALESCE(au.name, ''),
 				       c.created_at, c.updated_at, c.closed_at
 				FROM complaints c
 				JOIN parcels p ON p.id = c.parcel_id
-				JOIN users ru ON ru.id = c.raised_by
+				LEFT JOIN users ru ON ru.id = c.raised_by
 				LEFT JOIN users au ON au.id = c.assigned_to
 				WHERE ($1 = '' OR c.status = $1)
 				  AND ($2::bigint IS NULL OR c.assigned_to = $2::bigint)
@@ -1903,11 +2079,12 @@ func getComplaint(pool *db.Pool) gin.HandlerFunc {
 		err = db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
 			err := tx.QueryRow(ctx, `
 				SELECT c.id, p.code, c.issue_type, c.description, c.status,
-				       c.response, c.resolution, ru.name, ru.phone, c.assigned_to, au.name,
+				       c.response, c.resolution, COALESCE(ru.name, ''), COALESCE(ru.phone, ''),
+				       c.assigned_to, COALESCE(au.name, ''),
 				       c.created_at, c.updated_at, c.closed_at
 				FROM complaints c
 				JOIN parcels p ON p.id = c.parcel_id
-				JOIN users ru ON ru.id = c.raised_by
+				LEFT JOIN users ru ON ru.id = c.raised_by
 				LEFT JOIN users au ON au.id = c.assigned_to
 				WHERE c.id = $1
 				  AND ($2::bigint IS NULL OR c.assigned_to = $2::bigint)`,
@@ -1949,10 +2126,12 @@ func complaintAssignees(pool *db.Pool) gin.HandlerFunc {
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
 			rows, err := tx.Query(ctx, `
 				SELECT u.id, u.name
-				FROM users u
-				JOIN roles r ON r.id = u.role_id
-				WHERE u.sacco_id = $1
+				FROM sacco_memberships m
+				JOIN users u ON u.id = m.user_id
+				JOIN roles r ON r.id = m.role_id
+				WHERE m.sacco_id = $1
 				  AND r.name = 'depot_handler'
+				  AND m.retired_at IS NULL
 				  AND u.retired_at IS NULL
 				ORDER BY u.name`, id.SACCOID)
 			if err != nil {
@@ -2035,7 +2214,9 @@ func patchComplaint(pool *db.Pool) gin.HandlerFunc {
 				}
 				var exists bool
 				if err := tx.QueryRow(ctx,
-					`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND sacco_id = $2)`,
+					`SELECT EXISTS (
+						SELECT 1 FROM sacco_memberships m
+						WHERE m.user_id = $1 AND m.sacco_id = $2 AND m.retired_at IS NULL)`,
 					*req.AssignedTo, id.SACCOID).Scan(&exists); err != nil {
 					return err
 				}
@@ -2122,7 +2303,11 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 			hasBooking                    bool
 		)
 		timeline := make([]evRow, 0, 8)
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		found := false
+		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, saccoID int64) error {
+			if found {
+				return nil
+			}
 			phone, err := callerPhone(ctx, tx, id.UserID)
 			if err != nil {
 				return err
@@ -2136,13 +2321,13 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 				Scan(&parcelID, &senderName, &senderPhone, &recipientName,
 					&recipientPhone, &origin, &destination, &parcelCreated)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return errParcelNotMine
+				return nil // not in this SACCO; try the next one
 			}
 			if err != nil {
 				return err
 			}
 			if id.Role != "parcel_ops_manager" && senderPhone != phone && recipientPhone != phone {
-				return errParcelNotMine // entitled parties only; 404 not 403
+				return nil // entitled parties only; 404 not 403
 			}
 			err = tx.QueryRow(ctx,
 				`SELECT size_class, charge, payment_confirmed_at FROM bookings WHERE parcel_id = $1`,
@@ -2152,12 +2337,22 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
+			// The actor's role is a property of their BELONGING at this
+			// SACCO (D17), not of the person — so the role comes from the
+			// membership, and TracPrac's own staff fall back to their
+			// platform role. The joins are LEFT: an event must never drop
+			// out of the evidence record because a name is missing.
 			rows, err := tx.Query(ctx, `
-				SELECT ce.event_type, ce.actor_id, u.name, ro.name,
+				SELECT ce.event_type, ce.actor_id, COALESCE(u.name, ''),
+				       COALESCE(ro.name,
+				           CASE WHEN is_platform_staff(ce.actor_id) THEN 'tech_admin' ELSE '' END),
 				       ce.captured_at, ce.received_at, ce.payload
 				FROM custody_events ce
-				JOIN users u ON u.id = ce.actor_id
-				JOIN roles ro ON ro.id = u.role_id
+				LEFT JOIN users u ON u.id = ce.actor_id
+				LEFT JOIN sacco_memberships m
+				       ON m.user_id = ce.actor_id AND m.sacco_id = ce.sacco_id
+				      AND m.retired_at IS NULL
+				LEFT JOIN roles ro ON ro.id = m.role_id
 				WHERE ce.parcel_id = $1
 				ORDER BY ce.received_at, ce.id`, parcelID)
 			if err != nil {
@@ -2174,10 +2369,18 @@ func lossReport(pool *db.Pool) gin.HandlerFunc {
 				e.Payload = json.RawMessage(payload)
 				timeline = append(timeline, e)
 			}
-			return rows.Err()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			found = true
+			return nil
 		})
 		if err != nil {
 			respondErr(c, err, "loss report")
+			return
+		}
+		if !found {
+			c.JSON(http.StatusNotFound, gin.H{"error": "parcel not found"})
 			return
 		}
 		resp := gin.H{
@@ -2210,6 +2413,21 @@ func discountFor(tier string, tiers []loyalty.Tier) float64 {
 	return 0
 }
 
+// loyaltyAccountView is one SACCO's rewards for the caller. A customer is
+// not locked to one SACCO (D17), and points are earned PER SACCO, so the
+// view is a list; the flat fields at the top level are the primary
+// account's (the one with the most points).
+type loyaltyAccountView struct {
+	SACCOID   int64   `json:"sacco_id"`
+	SACCOName string  `json:"sacco_name"`
+	Points    int     `json:"points"`
+	Tier      string  `json:"tier"`
+	Discount  float64 `json:"discount_pct"`
+	Delivered int     `json:"delivered_parcels_90d"`
+	Entries   []gin.H `json:"entries"`
+	NextTier  *gin.H  `json:"next_tier,omitempty"`
+}
+
 // myLoyalty is the customer's rewards view: points, tier, discount, the
 // delivered-parcel count behind the tier, progress to the next rung, and the
 // append-only entries ledger.
@@ -2217,39 +2435,39 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := identityOf(c)
 		ctx := c.Request.Context()
-		var (
-			points, delivered int
-			tier              string
-			discount          float64
-			nextTier          gin.H
-		)
-		entries := make([]gin.H, 0, 8)
-		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+		accounts := make([]loyaltyAccountView, 0, 2)
+		err := forEachCallerSacco(ctx, pool, id, func(tx db.Tx, saccoID int64) error {
 			phone, err := callerPhone(ctx, tx, id.UserID)
 			if err != nil {
 				return err
 			}
-			tiers, err := loyalty.EffectiveTiers(ctx, tx, id.SACCOID)
+			tiers, err := loyalty.EffectiveTiers(ctx, tx, saccoID)
 			if err != nil {
 				return err
 			}
-			delivered, err = loyalty.DeliveredCount(ctx, tx, phone)
+			delivered, err := loyalty.DeliveredCount(ctx, tx, phone)
 			if err != nil {
+				return err
+			}
+			acc := loyaltyAccountView{SACCOID: saccoID, Delivered: delivered}
+			if err := tx.QueryRow(ctx,
+				`SELECT name FROM saccos WHERE id = $1`, saccoID).Scan(&acc.SACCOName); err != nil {
 				return err
 			}
 			var accountID int64
 			err = tx.QueryRow(ctx,
-				`SELECT id, points, tier FROM loyalty_accounts WHERE user_id = $1`, id.UserID).
-				Scan(&accountID, &points, &tier)
+				`SELECT id, points, tier FROM loyalty_accounts
+				 WHERE user_id = $1 AND sacco_id = $2`, id.UserID, saccoID).
+				Scan(&accountID, &acc.Points, &acc.Tier)
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				// No account yet: show the prospective tier from deliveries.
-				tier, discount = loyalty.TierFor(delivered, tiers)
-				points = 0
+				acc.Tier, acc.Discount = loyalty.TierFor(delivered, tiers)
+				acc.Points = 0
 			case err != nil:
 				return err
 			default:
-				discount = discountFor(tier, tiers)
+				acc.Discount = discountFor(acc.Tier, tiers)
 				rows, err := tx.Query(ctx, `
 					SELECT delta, reason, created_at FROM loyalty_entries
 					WHERE account_id = $1
@@ -2265,28 +2483,50 @@ func myLoyalty(pool *db.Pool) gin.HandlerFunc {
 					if err := rows.Scan(&delta, &reason, &at); err != nil {
 						return err
 					}
-					entries = append(entries, gin.H{"delta": delta, "reason": reason, "created_at": at})
+					acc.Entries = append(acc.Entries,
+						gin.H{"delta": delta, "reason": reason, "created_at": at})
 				}
 				if err := rows.Err(); err != nil {
 					return err
 				}
 			}
 			if name, min, ok := loyalty.NextTier(delivered, tiers); ok {
-				nextTier = gin.H{"tier": name, "min_parcels": min, "parcels_to_go": min - delivered}
+				acc.NextTier = &gin.H{"tier": name, "min_parcels": min, "parcels_to_go": min - delivered}
 			}
+			accounts = append(accounts, acc)
 			return nil
 		})
 		if err != nil {
 			respondErr(c, err, "my loyalty")
 			return
 		}
-		resp := gin.H{
-			"points": points, "tier": tier, "discount_pct": discount,
-			"delivered_parcels_90d": delivered, "window_days": loyalty.WindowDays,
-			"points_per_delivery": loyalty.PointsPerDelivery, "entries": entries,
+		if len(accounts) == 0 {
+			c.JSON(http.StatusOK, gin.H{
+				"points": 0, "tier": "standard", "discount_pct": 0,
+				"delivered_parcels_90d": 0, "window_days": loyalty.WindowDays,
+				"points_per_delivery": loyalty.PointsPerDelivery,
+				"entries":             []gin.H{},
+				"accounts":            []loyaltyAccountView{},
+			})
+			return
 		}
-		if nextTier != nil {
-			resp["next_tier"] = nextTier
+		// The primary account is the one with the most points: the flat
+		// fields keep the shape the app already renders, while `accounts`
+		// shows the breakdown per SACCO.
+		primary := accounts[0]
+		for _, a := range accounts[1:] {
+			if a.Points > primary.Points {
+				primary = a
+			}
+		}
+		resp := gin.H{
+			"points": primary.Points, "tier": primary.Tier, "discount_pct": primary.Discount,
+			"delivered_parcels_90d": primary.Delivered, "window_days": loyalty.WindowDays,
+			"points_per_delivery": loyalty.PointsPerDelivery, "entries": primary.Entries,
+			"accounts": accounts,
+		}
+		if primary.NextTier != nil {
+			resp["next_tier"] = primary.NextTier
 		}
 		c.JSON(http.StatusOK, resp)
 	}
@@ -2314,10 +2554,19 @@ func crmCustomer(pool *db.Pool) gin.HandlerFunc {
 		recent := make([]gin.H, 0, 10)
 		entries := make([]gin.H, 0, 8)
 		err := db.WithTx(ctx, pool, id.SACCOID, func(tx db.Tx) error {
+			// The role shown is the one the person holds AT THIS SACCO
+			// (D17): a role is a property of the belonging, not of the
+			// person.
 			err := tx.QueryRow(ctx, `
-				SELECT u.id, u.name, ro.name
-				FROM users u JOIN roles ro ON ro.id = u.role_id
-				WHERE u.phone = $1`, phone).Scan(&userID, &name, &role)
+				SELECT u.id, u.name,
+				       COALESCE((SELECT r.name
+				                 FROM sacco_memberships m
+				                 JOIN roles r ON r.id = m.role_id
+				                 WHERE m.user_id = u.id AND m.sacco_id = $2
+				                   AND m.retired_at IS NULL), '')
+				FROM users u
+				WHERE u.phone = $1`, phone, id.SACCOID).
+				Scan(&userID, &name, &role)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &apiError{http.StatusNotFound, "customer not found"}
 			}

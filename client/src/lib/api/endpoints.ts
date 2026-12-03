@@ -42,6 +42,8 @@ export interface MyProfile {
   phone: string;
   role: string;
   sacco_id: number;
+  // Which world the session acts in (D17): tenant / network / platform.
+  scope: string;
 }
 
 // A technical issue report ("the app is broken", "sync is stuck", "the data is
@@ -172,6 +174,16 @@ export interface LoyaltyEntry {
   reason: string;
   created_at: string;
 }
+export interface LoyaltyAccount {
+  sacco_id: number;
+  sacco_name: string;
+  points: number;
+  tier: string;
+  discount_pct: number;
+  delivered_parcels_90d: number;
+  entries: LoyaltyEntry[];
+  next_tier?: { tier: string; min_parcels: number; parcels_to_go: number };
+}
 export interface Loyalty {
   points: number;
   tier: string;
@@ -181,6 +193,10 @@ export interface Loyalty {
   points_per_delivery: number;
   entries: LoyaltyEntry[];
   next_tier?: { tier: string; min_parcels: number; parcels_to_go: number };
+  // A customer can belong to several SACCOs (D17), and each keeps its own
+  // rewards ledger. The flat fields above are the primary account's (the one
+  // with the most points); this is the per-SACCO breakdown.
+  accounts: LoyaltyAccount[];
 }
 export interface CrmTier {
   tier: string;
@@ -353,7 +369,9 @@ export const endpoints = {
   putCrmTiers: (tiers: CrmTier[]) => api.put<{ tiers: CrmTier[]; window_days: number; points_per_delivery: number }>('/v1/crm/tiers', { tiers }).then((r) => r.data),
   getAnalytics: () => api.get<Analytics>('/v1/analytics').then((r) => r.data),
   // parcel registration (write, not via outbox — creates the parcel + registered event server-side)
-  registerParcel: (input: { route_id: number; sender_name: string; sender_phone: string; recipient_name: string; recipient_phone: string }) =>
+  // A customer who belongs to more than one SACCO must name the one the
+  // parcel is filed under (D17); a staff session always writes its own.
+  registerParcel: (input: { route_id: number; sender_name: string; sender_phone: string; recipient_name: string; recipient_phone: string; sacco_id?: number }) =>
     api.post<{ id: number; code: string }>('/v1/parcels', input).then((r) => r.data),
   // reference-data registry: active mirrors for pickers (all authenticated roles)
   getRoutes: () => api.get<RegistryMirror>('/v1/routes').then((r) => r.data.rows),

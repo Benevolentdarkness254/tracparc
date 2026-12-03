@@ -19,7 +19,17 @@ var (
 	e164KE  = regexp.MustCompile(`^\+254[17][0-9]{8}$`)
 	plateRe = regexp.MustCompile(`^[A-Z]{2,3}[ -]?[0-9]{3}[A-Z]?$`)
 	sizeRe  = regexp.MustCompile(`^(small|medium|large)$`)
-	roleRe  = regexp.MustCompile(`^(sender|recipient|depot_handler|vehicle_crew|parcel_ops_manager|observer|tech_admin)$`)
+	// importRoleRe is the set of roles a reference-data source may assign to
+	// a person at a SACCO.
+	//
+	// tech_admin is deliberately absent: TracPrac's own staff serve every
+	// SACCO and are provisioned by the platform, never by a SACCO's roster
+	// file — an importable tech_admin would be a privilege-escalation path
+	// through a CSV (D17).
+	//
+	// sender and recipient are absent too: they are per-parcel DERIVED
+	// labels, not roles a person holds (D17).
+	importRoleRe = regexp.MustCompile(`^(customer|depot_handler|vehicle_crew|parcel_ops_manager|observer)$`)
 )
 
 // plateParts splits a Kenyan registration into prefix / digits / suffix. The
@@ -73,8 +83,11 @@ func ValidateRow(d Domain, r Row) error {
 		if strings.TrimSpace(r["name"]) == "" {
 			return fmt.Errorf("name required")
 		}
-		if d == Crew && r["role"] != "" && !roleRe.MatchString(r["role"]) {
-			return fmt.Errorf("unknown role %q", r["role"])
+		// The role is optional — a blank cell takes the domain default (see
+		// importRole) — but a role that IS named must be one a source may
+		// assign.
+		if role := strings.TrimSpace(r["role"]); role != "" && !importRoleRe.MatchString(role) {
+			return fmt.Errorf("unknown role %q", role)
 		}
 	case Rates:
 		if strings.TrimSpace(r["destination"]) == "" {

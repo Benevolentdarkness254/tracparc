@@ -33,8 +33,9 @@ func TestIntegration_DemoPasswordLogin(t *testing.T) {
 	}{
 		{"+254700000001", "parcel_ops_manager"},
 		{"+254700000002", "vehicle_crew"},
-		{"+254700000004", "sender"},
+		{"+254700000004", "customer"},
 		{"+254700000005", "depot_handler"},
+		{"+254700000006", "tech_admin"},
 	}
 	for _, c := range cases {
 		code, body := doJSON(t, h, http.MethodPost, "/v1/auth/login",

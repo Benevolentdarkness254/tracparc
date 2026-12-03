@@ -207,7 +207,7 @@ export default function Home() {
   const synced = useSyncStore((s) => s.lastSyncedAt);
   const profile = useProfile();
 
-  const role = identity?.role ?? 'sender';
+  const role = identity?.role ?? 'customer';
   const shortcuts = itemsForRole(role as AppRole);
   const isAdmin = ADMIN_ROLES.includes(role);
 

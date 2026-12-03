@@ -21,26 +21,54 @@
 --   plain                       -> user
 --   test-refresh-amina-0001     -> 1  Amina  (parcel_ops_manager)
 --   test-refresh-joseph-0002    -> 2  Joseph (vehicle_crew)
---   test-refresh-grace-0004     -> 3  Grace  (sender)
+--   test-refresh-grace-0004     -> 3  Grace  (customer)
 --   test-refresh-faith-0005     -> 4  Faith  (depot_handler)
 -- These are TEST credentials; never load this file into a real database.
 
 BEGIN;
 
--- Tenant ---------------------------------------------------------------
-INSERT INTO saccos (id, name) OVERRIDING SYSTEM VALUE
-VALUES (1, 'Test Umoja Shuttle');
+-- Tenants ---------------------------------------------------------------
+-- Two SACCOs: one is the everyday tenant, the second exists so multi-SACCO
+-- behaviour (a customer who sends through one and receives through another,
+-- and a tech admin's cross-SACCO list) is exercised against real different
+-- tenants rather than a mocked id.
+INSERT INTO saccos (id, name, slug) OVERRIDING SYSTEM VALUE
+VALUES (1, 'Test Umoja Shuttle', 'test-umoja-shuttle'),
+       (2, 'Test Rift Valley Express', 'test-rift-valley-express');
 
 -- People ----------------------------------------------------------------
--- Role ids are fixed by the migration seed:
--- 1 sender · 2 recipient · 3 depot_handler · 4 vehicle_crew
--- 5 parcel_ops_manager · 6 observer · 7 tech_admin
-INSERT INTO users (id, sacco_id, role_id, phone, name) OVERRIDING SYSTEM VALUE
+-- A person is a GLOBAL identity (D17): the users row carries no SACCO and
+-- no role. The belonging lives in sacco_memberships, one row per SACCO the
+-- person belongs to.
+INSERT INTO users (id, phone, name, onboarding_channel) OVERRIDING SYSTEM VALUE
 VALUES
-    (1, 1, 5, '+254700000001', 'Amina Otieno'),    -- ops manager
-    (2, 1, 4, '+254700000002', 'Joseph Kimani'),   -- vehicle crew
-    (3, 1, 1, '+254700000004', 'Grace Wanjiru'),   -- sender
-    (4, 1, 3, '+254700000005', 'Faith Achieng');   -- depot handler
+    (1, '+254700000001', 'Amina Otieno', 'seed'),    -- ops manager
+    (2, '+254700000002', 'Joseph Kimani', 'seed'),   -- vehicle crew
+    (3, '+254700000004', 'Grace Wanjiru', 'seed'),   -- customer
+    (4, '+254700000005', 'Faith Achieng', 'seed'),   -- depot handler
+    (5, '+254700000006', 'Moses Njoroge', 'seed');   -- TracPrac tech admin
+
+-- Belonging ----------------------------------------------------------------
+-- One ACTIVE membership per (person, SACCO): a SACCO staff role is locked
+-- to that one SACCO, and a customer holds one membership per SACCO they
+-- deal with. Role ids are looked up by NAME so the fixture survives a
+-- change to the role seed.
+INSERT INTO sacco_memberships (user_id, sacco_id, role_id, source, status)
+SELECT m.user_id, m.sacco_id, r.id, 'seed', 'active'
+FROM (VALUES
+    (1, 1::bigint, 'parcel_ops_manager'),
+    (2, 1::bigint, 'vehicle_crew'),
+    (3, 1::bigint, 'customer'),
+    (4, 1::bigint, 'depot_handler')
+) AS m(user_id, sacco_id, role_name)
+JOIN roles r ON r.name = m.role_name;
+
+-- TracPrac's own staff ------------------------------------------------
+-- A tech admin serves EVERY SACCO, so there is no membership to seed: the
+-- belonging is to the platform itself (D17). This is also the fixture the
+-- scope tests use for the cross-SACCO read.
+INSERT INTO platform_staff (user_id, role_id)
+SELECT 5, r.id FROM roles r WHERE r.name = 'tech_admin';
 
 -- Known refresh tokens (SHA-256 of the plain values documented above) ---
 INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES
@@ -55,7 +83,8 @@ INSERT INTO depots (sacco_id, name, source) VALUES
     (1, 'Kericho', 'manual'), (1, 'Kisumu', 'manual');
 
 INSERT INTO routes (id, sacco_id, origin, destination, stages, source) OVERRIDING SYSTEM VALUE
-VALUES (1, 1, 'Nairobi', 'Kisumu', '["Nakuru", "Kericho"]', 'manual');
+VALUES (1, 1, 'Nairobi', 'Kisumu', '["Nakuru", "Kericho"]', 'manual'),
+       (2, 2, 'Nairobi', 'Mombasa', '["Mtito Andei", "Voi"]', 'manual');
 
 -- Two vehicles: the crew roster assigns crew members to one of them, and a
 -- parcel's scope is "the truck this crew member drives" (D12).

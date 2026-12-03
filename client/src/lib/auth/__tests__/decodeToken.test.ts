@@ -42,6 +42,21 @@ describe('decodeAccessClaims', () => {
     expect(claims?.role).toBe('vehicle_crew');
   });
 
+  it('reads the scope claim and defaults a token minted before it existed', () => {
+    const encode = (claims: Record<string, string>) =>
+      `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+    expect(
+      decodeAccessClaims(encode({ sub: '3', sacco: '0', role: 'customer', scope: 'network' }))?.scope,
+    ).toBe('network');
+    // Pre-D17 tokens carry no scope: the role is the only hint.
+    expect(decodeAccessClaims(encode({ sub: '1', sacco: '1', role: 'parcel_ops_manager' }))?.scope).toBe(
+      'tenant',
+    );
+    expect(decodeAccessClaims(encode({ sub: '5', sacco: '1', role: 'tech_admin' }))?.scope).toBe(
+      'platform',
+    );
+  });
+
   it('returns null for malformed tokens', () => {
     expect(decodeAccessClaims('not-a-token')).toBeNull();
     expect(decodeAccessClaims('h.bm90anNvbg.s')).toBeNull(); // decodes to non-JSON
@@ -52,7 +67,7 @@ describe('decodeAccessClaims', () => {
     expect(claims).not.toBeNull();
     // exp 1795096665 is in the future relative to the token's iat; with a
     // huge skew everything is expired, with none it depends on wall clock.
-    expect(isExpired({ sub: '1', sacco: '1', role: 'x', exp: 100 }, 0)).toBe(true);
-    expect(isExpired({ sub: '1', sacco: '1', role: 'x', exp: 4102444800 }, 0)).toBe(false);
+    expect(isExpired({ sub: '1', sacco: '1', role: 'x', scope: 'tenant', exp: 100 }, 0)).toBe(true);
+    expect(isExpired({ sub: '1', sacco: '1', role: 'x', scope: 'tenant', exp: 4102444800 }, 0)).toBe(false);
   });
 });

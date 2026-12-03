@@ -21,7 +21,7 @@ func customerParcel(t *testing.T, h http.Handler, senderName, senderPhone, recip
 		"sender_phone":    senderPhone,
 		"recipient_name":  recipientName,
 		"recipient_phone": recipientPhone,
-	}, senderHeaders())
+	}, customerHeaders())
 	if code != http.StatusCreated {
 		t.Fatalf("register = %d %v", code, body)
 	}
@@ -56,7 +56,7 @@ func TestIntegration_CustomerIsSenderAndRecipient(t *testing.T) {
 	// A parcel she has nothing to do with.
 	stranger := customerParcel(t, h, "Otieno Brian", "+254700000098", "Wanjiku Mary", "+254700000097")
 
-	code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels", nil, senderHeaders())
+	code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels", nil, customerHeaders())
 	if code != http.StatusOK {
 		t.Fatalf("my parcels = %d %v", code, body)
 	}
@@ -101,7 +101,7 @@ func TestIntegration_CustomerOwnershipDoorCoversBothDirections(t *testing.T) {
 	stranger := customerParcel(t, h, "Otieno Brian", "+254700000098", "Wanjiku Mary", "+254700000097")
 
 	for _, parcelCode := range []string{sent, received} {
-		code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels/"+parcelCode, nil, senderHeaders())
+		code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels/"+parcelCode, nil, customerHeaders())
 		if code != http.StatusOK {
 			t.Fatalf("my parcel %s = %d %v", parcelCode, code, body)
 		}
@@ -110,7 +110,7 @@ func TestIntegration_CustomerOwnershipDoorCoversBothDirections(t *testing.T) {
 		}
 	}
 
-	code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels/"+stranger, nil, senderHeaders())
+	code, body := doJSON(t, h, http.MethodGet, "/v1/my/parcels/"+stranger, nil, customerHeaders())
 	if code != http.StatusNotFound {
 		t.Fatalf("stranger parcel = %d %v, want 404", code, body)
 	}

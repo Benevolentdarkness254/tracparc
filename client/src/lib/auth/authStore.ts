@@ -11,6 +11,10 @@ export interface Identity {
   userId: string;
   saccoId: string;
   role: string;
+  // Which world the session acts in (D17): 'tenant' (SACCO staff),
+  // 'network' (customer, records span their SACCOs) or 'platform' (TracPrac
+  // staff). Screens branch on it to know whether saccoId is a real tenant.
+  scope: string;
 }
 
 interface AuthState {
@@ -37,6 +41,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         userId: claims.sub,
         saccoId: claims.sacco,
         role: claims.role,
+        scope: claims.scope,
       },
       status: 'authenticated',
     });

@@ -18,8 +18,9 @@ import { radius, spacing, type } from '../theme/tokens';
 import { useResponsive } from '../theme/responsive';
 
 export type AppRole =
-  | 'sender'
-  | 'recipient'
+  | 'customer'
+  | 'sender' // legacy claim on pre-D17 tokens; means the same as customer
+  | 'recipient' // legacy claim on pre-D17 tokens
   | 'depot_handler'
   | 'vehicle_crew'
   | 'parcel_ops_manager'
@@ -34,7 +35,10 @@ export interface NavItem {
   roles: AppRole[];
 }
 
-const CUSTOMER: AppRole[] = ['sender', 'recipient'];
+// A customer is one person, not two: they send and receive through the same
+// account (D17). sender/recipient stay listed only so a token minted before
+// the role existed still gets the customer tabs.
+const CUSTOMER: AppRole[] = ['customer', 'sender', 'recipient'];
 const DEPOT: AppRole[] = ['depot_handler', 'vehicle_crew'];
 const DEPOT_HANDLER: AppRole[] = ['depot_handler'];
 const DEPOT_MANAGER: AppRole[] = ['depot_handler', 'parcel_ops_manager'];
@@ -46,9 +50,9 @@ const OBSERVER: AppRole[] = ['observer'];
 const TECH_ADMIN: AppRole[] = ['tech_admin'];
 
 export const NAV_ITEMS: NavItem[] = [
-  // Home is now reachable by every non-observer role: customers (sender/
-  // recipient), depot handlers/crew, ops and the technical administrator —
-  // previously it was OPS-only and interim roles had no dashboard landing tab.
+  // Home is now reachable by every non-observer role: customers, depot
+  // handlers/crew, ops and the technical administrator — previously it was
+  // OPS-only and interim roles had no dashboard landing tab.
   { key: 'home', label: 'Home', icon: 'view-dashboard-outline', route: '/', roles: [...CUSTOMER, ...DEPOT, ...OPS, ...TECH_ADMIN] },
   { key: 'parcels', label: 'Parcels', icon: 'package-variant-closed', route: '/parcels', roles: [...CUSTOMER, ...DEPOT] },
   { key: 'capture', label: 'Capture', icon: 'qrcode-scan', route: '/custody', roles: DEPOT },
@@ -70,6 +74,10 @@ export const NAV_ITEMS: NavItem[] = [
   // items stay together: the registry administers the reference data, this
   // is the technical work the users reported.
   { key: 'issues', label: 'Issues', icon: 'bug-outline', route: '/admin/issues', roles: ['tech_admin', 'parcel_ops_manager'] },
+  // Staff onboarding (D19): the ops manager invites their own SACCO's staff and
+  // edits the public profile; the tech admin does the same for any SACCO. It is
+  // kept off the depot/crew tabs on purpose — authority is not self-served.
+  { key: 'staff', label: 'Staff', icon: 'account-plus-outline', route: '/admin/staff', roles: ['parcel_ops_manager', 'tech_admin'] },
 ];
 
 export function itemsForRole(role: AppRole): NavItem[] {

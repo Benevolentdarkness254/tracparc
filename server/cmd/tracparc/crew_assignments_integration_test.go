@@ -127,8 +127,8 @@ func TestIntegration_CrewRosterScopesTheTruck(t *testing.T) {
 	}{
 		{"crew reads roster", http.MethodGet, "/v1/crew-assignments", nil, crewHeaders()},
 		{"crew assigns", http.MethodPost, "/v1/crew-assignments", map[string]any{"user_id": 2, "vehicle_id": 1}, crewHeaders()},
-		{"sender reads roster", http.MethodGet, "/v1/crew-assignments", nil, senderHeaders()},
-		{"sender assigns", http.MethodPost, "/v1/crew-assignments", map[string]any{"user_id": 2, "vehicle_id": 1}, senderHeaders()},
+		{"sender reads roster", http.MethodGet, "/v1/crew-assignments", nil, customerHeaders()},
+		{"sender assigns", http.MethodPost, "/v1/crew-assignments", map[string]any{"user_id": 2, "vehicle_id": 1}, customerHeaders()},
 	} {
 		code, body := doJSON(t, h, tc.method, tc.path, tc.payload, tc.headers)
 		if code != http.StatusForbidden {
