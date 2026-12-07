@@ -28,7 +28,7 @@ DEMO_CREDENTIALS ?= tests/fixtures/demo_password.sql
 DEMO_DB       ?= tracparc_demo
 DEMO_API_PORT ?= 8081
 DEMO_WEB_PORT ?= 8082
-DEMO_LOG_DIR  ?= $(HOME)/.local/share/opencode/shell
+DEMO_LOG_DIR  ?= $(HOME)/tracparc-logs
 # Connections INTO the demo database. The owner role creates and migrates
 # it; the app role is what the API itself uses.
 DEMO_OWNER_URL ?= postgres://tracparc_owner@localhost:5432/$(DEMO_DB)?sslmode=disable

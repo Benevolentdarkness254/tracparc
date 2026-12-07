@@ -14,14 +14,15 @@ module.exports = {
   // under jest-expo when jest fans out to multiple workers. The default 5s
   // timeout caused intermittent timeouts on otherwise-passing screens.
   testTimeout: 15000,
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo[^/]*|@expo/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|react-native-paper|react-native-safe-area-context|react-native-screens|@shopify/flash-list|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-maps|react-native-qrcode-svg|@tanstack/.*|zustand|msw|standard-navigation)/)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo[^/]*|@expo/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|react-native-paper|react-native-safe-area-context|react-native-screens|@shopify/flash-list|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-qrcode-svg|@tanstack/.*|zustand|msw|standard-navigation)/)',
   ],
   moduleNameMapper: {
     ...expoModuleNameMapper,
-    // react-native-maps is a native module with no JS fallback: without this
-    // every suite that touches the component barrel dies on TurboModuleRegistry.
-    // The stand-in is a plain View that keeps the map's testIDs.
-    '^react-native-maps$': '<rootDir>/src/test/mocks/react-native-maps.tsx',
+    // @rnmapbox/maps is native-first with no JS fallback: without this every
+    // suite that touches the component barrel dies on TurboModuleRegistry.
+    // The stand-in keeps the map's testIDs.
+    '^@rnmapbox/maps$': '<rootDir>/src/test/mocks/rnmapbox-maps.tsx',
   },
 };

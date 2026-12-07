@@ -1,21 +1,10 @@
-// app.config.js — app.json keeps the static config; this file layers the
-// environment-specific pieces on top of it.
+// app.config.js — layers environment-specific config on top of app.json.
 //
-// app.json cannot read environment variables, and the Android Google Maps key
-// must never be committed, so the key is taken from the environment here.
-//
-// Without GOOGLE_MAPS_API_KEY the app still runs — Expo Go ships its own key,
-// and iOS uses Apple Maps by default — but a standalone Android build needs a
-// real key before the map renders anything.
+// The Mapbox native SDKs come from Mapbox's authenticated repositories, so the
+// secret download token (sk.*, downloads:read) is read by the plugin from
+// RNMAPBOX_MAPS_DOWNLOAD_TOKEN at prebuild: never committed, never bundled.
+// The public token is a runtime EXPO_PUBLIC_* value read by lib/config/mapbox.
 module.exports = ({ config }) => ({
   ...config,
-  plugins: [
-    ...(config.plugins ?? []),
-    [
-      'react-native-maps',
-      {
-        androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY,
-      },
-    ],
-  ],
+  plugins: [...(config.plugins ?? []), '@rnmapbox/maps'],
 });

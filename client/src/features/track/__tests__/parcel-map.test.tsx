@@ -1,10 +1,25 @@
 // ParcelMap test: a map is never a blank canvas — a fix plots the marker, no
-// fix says why. The web build cannot import react-native-maps, so it draws tiles.
+// fix (or no Mapbox token) says why.
 import React from 'react';
 import { renderWithProviders } from '../../../test/render';
 import { ParcelMap } from '../../../components';
-import { ParcelCanvas as WebParcelCanvas } from '../../../components/ParcelCanvas.web';
 import type { TrackingState } from '../../../lib/api/endpoints';
+
+// Mutable so one test can exercise the tokenless build.
+jest.mock('../../../lib/config/mapbox', () => {
+  const state = { hasMapbox: true };
+  return {
+    get hasMapbox() {
+      return state.hasMapbox;
+    },
+    MAPBOX_STYLE_URL: 'mapbox://styles/mapbox/light-v11',
+    __state: state,
+  };
+});
+
+const mapboxMock = jest.requireMock('../../../lib/config/mapbox') as unknown as {
+  __state: { hasMapbox: boolean };
+};
 
 const withFix: TrackingState = {
   milestones: ['Nairobi', 'Nakuru'],
@@ -49,23 +64,14 @@ it('explains itself instead of drawing an empty map when there is no fix', async
   expect(view.getByText('At Nairobi')).toBeTruthy();
 });
 
-it('draws the map itself on the web canvas', async () => {
-  const view = await renderWithProviders(
-    <WebParcelCanvas
-      latitude={-0.303099}
-      longitude={36.080025}
-      label="Nakuru"
-      stale={false}
-      pinColor="#0B60FE"
-      testID="map-view"
-      markerTestID="map-marker"
-    />
-  );
-  expect(view.getByTestId('map-view')).toBeTruthy();
-  expect(view.getAllByTestId('map-tile').length).toBeGreaterThan(0);
-  expect(view.getByTestId('map-marker')).toBeTruthy();
-  expect(view.getByText(/-0\.3031, 36\.0800/)).toBeTruthy();
-  expect(view.getByText('Nakuru')).toBeTruthy();
-  // OSM tiles require attribution.
-  expect(view.getByText(/OpenStreetMap contributors/)).toBeTruthy();
+it('says the map is unavailable when the build has no Mapbox token', async () => {
+  mapboxMock.__state.hasMapbox = false;
+  try {
+    const view = await renderWithProviders(<ParcelMap tracking={withFix} testID="map" />);
+    expect(view.getByTestId('map-placeholder')).toBeTruthy();
+    expect(view.queryByTestId('map-view')).toBeNull();
+    expect(view.getByText('Map unavailable')).toBeTruthy();
+  } finally {
+    mapboxMock.__state.hasMapbox = true;
+  }
 });

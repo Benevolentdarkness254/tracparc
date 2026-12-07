@@ -1,8 +1,10 @@
-// Native map canvas — the only file importing react-native-maps; Metro serves
-// ParcelCanvas.web.tsx on web, where its native specs crash the bundle.
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+// One Mapbox canvas for every build: @rnmapbox/maps resolves to the native SDK
+// on Android/iOS and to mapbox-gl on web, so no platform split is needed.
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Camera, MapView, MarkerView } from '@rnmapbox/maps';
+import { useTheme } from '../theme/ThemeProvider';
+import { MAPBOX_STYLE_URL } from '../lib/config/mapbox';
 
 export interface ParcelCanvasProps {
   latitude: number;
@@ -14,8 +16,8 @@ export interface ParcelCanvasProps {
   markerTestID: string;
 }
 
-// Tight enough to read a neighbourhood, wide enough for a coarse fix.
-const REGION_DELTA = 0.02;
+// Roughly the 2–3 km the previous region delta framed.
+const ZOOM = 13;
 
 export function ParcelCanvas({
   latitude,
@@ -26,43 +28,39 @@ export function ParcelCanvas({
   testID,
   markerTestID,
 }: ParcelCanvasProps) {
-  const mapRef = useRef<MapView>(null);
-
-  // initialRegion only frames the first fix, so follow later polls or the
-  // vehicle drives out of the viewport.
-  useEffect(() => {
-    mapRef.current?.animateToRegion(
-      {
-        latitude,
-        longitude,
-        latitudeDelta: REGION_DELTA,
-        longitudeDelta: REGION_DELTA,
-      },
-      400,
-    );
-  }, [latitude, longitude]);
+  const { colors } = useTheme();
 
   return (
-    <MapView
-      ref={mapRef}
-      style={StyleSheet.absoluteFill}
-      initialRegion={{
-        latitude,
-        longitude,
-        latitudeDelta: REGION_DELTA,
-        longitudeDelta: REGION_DELTA,
-      }}
-      toolbarEnabled={false}
-      testID={testID}
-    >
-      <Marker
-        coordinate={{ latitude, longitude }}
-        title={label}
-        description={stale ? 'Last known position' : 'Current position'}
-        pinColor={pinColor}
-        tracksViewChanges={false}
-        testID={markerTestID}
+    <MapView style={StyleSheet.absoluteFill} styleURL={MAPBOX_STYLE_URL} testID={testID}>
+      <Camera
+        defaultSettings={{ centerCoordinate: [longitude, latitude], zoomLevel: ZOOM }}
+        centerCoordinate={[longitude, latitude]}
+        zoomLevel={ZOOM}
+        animationDuration={400}
       />
+      <MarkerView coordinate={[longitude, latitude]} anchor={{ x: 0.5, y: 0.5 }}>
+        {/* A stale fix is drawn hollow, so colour alone distinguishes it. */}
+        <View
+          testID={markerTestID}
+          accessibilityLabel={label}
+          style={[
+            styles.marker,
+            {
+              borderColor: stale ? pinColor : colors.surface,
+              backgroundColor: stale ? colors.surface : pinColor,
+            },
+          ]}
+        />
+      </MarkerView>
     </MapView>
   );
 }
+
+const styles = StyleSheet.create({
+  marker: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 3,
+  },
+});

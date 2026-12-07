@@ -24,6 +24,11 @@ COPY . .
 
 ARG EXPO_PUBLIC_API_BASE_URL=http://localhost:8080
 ENV EXPO_PUBLIC_API_BASE_URL=${EXPO_PUBLIC_API_BASE_URL}
+
+# Public Mapbox token: inlined into the web bundle, so it is a build arg like
+# the API address. Rebuild the image when it changes.
+ARG EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN=
+ENV EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN=${EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN}
 RUN npx expo export --platform web --output-dir dist --clear
 
 FROM nginx:alpine

@@ -1,13 +1,13 @@
-// Where the parcel is: one marker, not a route — the public position door is
-// deliberately narrow, and milestones are names, not coordinates. No fix shows
-// a labelled placeholder rather than a blank map. Drawing is platform-split
-// (ParcelCanvas.web) because react-native-maps cannot load on web.
+// Where the parcel is: one marker, not a route — milestones are names, not
+// coordinates. A missing fix or a build without a Mapbox token shows a labelled
+// placeholder rather than a blank canvas.
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, spacing, type } from '../theme/tokens';
 import type { TrackingState } from '../lib/api/endpoints';
+import { hasMapbox } from '../lib/config/mapbox';
 import { ParcelCanvas } from './ParcelCanvas';
 
 const DEFAULT_HEIGHT = 220;
@@ -21,6 +21,17 @@ export interface ParcelMapProps {
 export function ParcelMap({ tracking, height = DEFAULT_HEIGHT, testID = 'parcel-map' }: ParcelMapProps) {
   const { colors } = useTheme();
   const fix = tracking.gps;
+
+  if (!hasMapbox) {
+    return (
+      <Placeholder
+        testID={`${testID}-placeholder`}
+        icon="map-marker-question-outline"
+        title="Map unavailable"
+        detail="The live map is not configured on this build."
+      />
+    );
+  }
 
   if (!fix) {
     return (
