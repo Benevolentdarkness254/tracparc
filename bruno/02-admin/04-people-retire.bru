@@ -1,0 +1,53 @@
+meta {
+  name: Retire a belonging (D24)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/staff/retire/{{personUserId}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "sacco_id": {{saccoId}},
+    "note": "Bruno proof — retired and reinstated by the collection"
+  }
+}
+
+tests {
+  test("200 — the belonging ends, the person stays", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b.retired).to.equal(true);
+    expect(String(b.user_id)).to.equal(String(bru.getEnvVar("personUserId")));
+  });
+}
+
+docs {
+  "Delete the user" is the request; D2/D19 forbid erasing a person the
+  custody log points at. So this ENDS the belonging in this SACCO
+  (`status='retired'`, `retired_at`) plus the matching crew roster row, and
+  leaves the global person and every custody event untouched. Reinstate
+  (the next request) undoes it.
+
+  The `note` is stored on the append-only `membership_events` row with the
+  actor and the time — a retirement that records nobody cannot be reviewed.
+
+  Guards: retiring the SACCO's ONLY parcel_ops_manager → 409 "a SACCO must
+  keep at least one operations manager"; a role above the caller's authority
+  → 403 "you may not retire that role"; your own membership → 400; nothing
+  active to retire → 404.
+
+  Destructive to the fixture: the next request puts it back, but run
+  `make db-test-reset` after a full collection run.
+}

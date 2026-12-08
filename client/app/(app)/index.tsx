@@ -48,11 +48,12 @@ function primaryRoute(role: string): string {
   }
 }
 
-// Grid items grow to fill the row; phones still show one card per row.
-function gridItem(columns: number): ViewStyle {
+// Grid items grow to fill the row. On a phone two per row keep the dashboard
+// and quick actions from turning into one very tall list.
+function gridItem(columns: number, compact = false): ViewStyle {
   return {
     flexGrow: 1,
-    flexBasis: columns === 1 ? '100%' : 200,
+    flexBasis: compact ? '45%' : columns === 1 ? '100%' : 200,
     maxWidth: '100%',
   };
 }
@@ -80,7 +81,7 @@ interface AdminTile {
 function AdminDashboard() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { columns } = useResponsive();
+  const { columns, isMobile } = useResponsive();
   const reports = useIssueReports();
   const conflicts = useConflicts();
   const configState = useConfigState();
@@ -156,7 +157,7 @@ function AdminDashboard() {
             onPress={() => router.push(tile.route as never)}
             style={[
               styles.tile,
-              gridItem(columns),
+              gridItem(columns, isMobile),
               { backgroundColor: colors.card, borderColor: colors.outlineVariant },
             ]}
           >
@@ -185,14 +186,25 @@ function AdminDashboard() {
 export default function Home() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
-  const { columns } = useResponsive();
+  const { columns, isMobile } = useResponsive();
   const identity = useAuthStore((s) => s.identity);
   const clear = useAuthStore((s) => s.clear);
   const synced = useSyncStore((s) => s.lastSyncedAt);
   const profile = useProfile();
 
   const role = identity?.role ?? 'customer';
-  const shortcuts = itemsForRole(role as AppRole);
+  const primaryHref = primaryRoute(role);
+  // Home is a destination in the nav already; a shortcut back to Home is noise.
+  const allShortcuts = itemsForRole(role as AppRole).filter((item) => item.key !== 'home');
+  // On a phone the bottom bar already carries every destination; a second
+  // full-length list would double the nav and bury the content. Keep the
+  // role's front door plus three others.
+  const shortcuts = isMobile
+    ? [
+        ...allShortcuts.filter((item) => item.route === primaryHref),
+        ...allShortcuts.filter((item) => item.route !== primaryHref).slice(0, 3),
+      ]
+    : allShortcuts;
   const isAdmin = ADMIN_ROLES.includes(role);
 
   return (
@@ -260,7 +272,7 @@ export default function Home() {
             { backgroundColor: colors.card, borderColor: colors.outlineVariant },
           ]}
         >
-          <AccountAvatar size={44} testID="home-avatar" />
+          <AccountAvatar size={44} testID="home-avatar" actionable={false} />
           <View style={styles.accountText}>
             <Text testID="home-user" numberOfLines={1} style={[type.labelMd, { color: colors.onSurface }]}>
               {profile.data?.name ?? `Account ${identity?.userId ?? '—'}`}
@@ -283,7 +295,7 @@ export default function Home() {
                 fontWeight: '600',
               }}
             >
-              Your workspace
+              Quick actions
             </ExpoText>
           </Host>
         </View>
@@ -299,7 +311,7 @@ export default function Home() {
                 onPress={() => router.push(item.route as never)}
                 style={[
                   styles.shortcut,
-                  gridItem(columns),
+                  gridItem(columns, isMobile),
                   {
                     backgroundColor: colors.card,
                     borderColor: primary ? colors.primary : colors.outlineVariant,

@@ -56,6 +56,8 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'registry', label: 'Registry', icon: 'database-cog-outline', route: '/registry', roles: ['parcel_ops_manager', 'tech_admin'] },
   { key: 'issues', label: 'Issues', icon: 'bug-outline', route: '/admin/issues', roles: ['tech_admin', 'parcel_ops_manager'] },
   { key: 'staff', label: 'Staff', icon: 'account-plus-outline', route: '/admin/staff', roles: ['parcel_ops_manager', 'tech_admin'] },
+  // The roster (D24): an ops manager sees its own SACCO, a tech admin any.
+  { key: 'people', label: 'People', icon: 'account-multiple-outline', route: '/admin/people', roles: ['parcel_ops_manager', 'tech_admin'] },
   // Onboarding a SACCO is a platform act: tech_admin only, never a tenant tab.
   { key: 'saccos', label: 'SACCOs', icon: 'office-building-outline', route: '/admin/saccos', roles: ['tech_admin'] },
 ];
@@ -147,9 +149,12 @@ export function AppNavigation({ role, testID }: { role: AppRole; testID?: string
   }
 
   return (
-    <View
+    <ScrollView
       testID={testID}
+      horizontal
+      showsHorizontalScrollIndicator={false}
       style={[styles.tabBar, { backgroundColor: colors.card, borderTopColor: colors.outlineVariant }]}
+      contentContainerStyle={styles.tabBarRow}
     >
       {items.map((item) => (
         <NavButton
@@ -160,20 +165,26 @@ export function AppNavigation({ role, testID }: { role: AppRole; testID?: string
           rail={false}
         />
       ))}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   tabBar: {
-    flexDirection: 'row',
     borderTopWidth: 1,
+    // A horizontal ScrollView is rendered as a flex child on web; without this
+    // it grows to swallow the whole column and the active tab stretches to
+    // full height.
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  tabBarRow: {
+    flexDirection: 'row',
     paddingBottom: spacing.sm,
     paddingTop: spacing.xs,
   },
   tabItem: {
-    flex: 1,
-    minWidth: 0,
+    minWidth: 72,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',

@@ -7,24 +7,23 @@ import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import {
   Screen,
-  StatusChip,
   EmptyState,
   ErrorState,
   LoadingState,
 } from '../../../src/components';
 import { useTheme } from '../../../src/theme/ThemeProvider';
-import { radius, spacing, type, type ParcelStatus } from '../../../src/theme/tokens';
+import { radius, spacing, type } from '../../../src/theme/tokens';
 import { useMyComplaints } from '../../../src/features/complaints/useComplaints';
 import { useAuthStore } from '../../../src/lib/auth/authStore';
 import ComplaintQueueScreen from './queue';
 import type { Complaint } from '../../../src/lib/api/endpoints';
 
 // Workflow states reuse the parcel palette (open → assigned → responded → closed).
-const statusTone: Record<Complaint['status'], ParcelStatus> = {
-  open: 'registered',
-  assigned: 'with_vehicle',
-  responded: 'in_transit',
-  closed: 'delivered',
+const statusLabel: Record<Complaint['status'], string> = {
+  open: 'Open',
+  assigned: 'Assigned',
+  responded: 'Responded',
+  closed: 'Closed',
 };
 
 function shortDate(iso: string): string {
@@ -69,7 +68,19 @@ function MyComplaints() {
           {shortDate(item.created_at)}
         </Text>
       </View>
-      <StatusChip status={statusTone[item.status]} testID={`complaint-row-${item.id}-status`} />
+      <View
+        testID={`complaint-row-${item.id}-status`}
+        style={{
+          paddingHorizontal: spacing.sm,
+          paddingVertical: 4,
+          borderRadius: radius.base,
+          backgroundColor: colors.secondaryContainer,
+        }}
+      >
+        <Text style={[type.labelSm, { color: colors.onSecondaryContainer }]}>
+          {statusLabel[item.status]}
+        </Text>
+      </View>
     </Pressable>
   );
 

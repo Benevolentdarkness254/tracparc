@@ -439,7 +439,8 @@ func revokeInvitation(pool *db.Pool) gin.HandlerFunc {
 // history. An ops manager may retire only the roles below them.
 func retireStaff(pool *db.Pool) gin.HandlerFunc {
 	type request struct {
-		SACCOID int64 `json:"sacco_id"`
+		SACCOID int64  `json:"sacco_id"`
+		Note    string `json:"note"`
 	}
 	return func(c *gin.Context) {
 		id := identityOf(c)
@@ -461,7 +462,8 @@ func retireStaff(pool *db.Pool) gin.HandlerFunc {
 
 		var targetRole string
 		err = db.WithTx(c.Request.Context(), pool, saccoID, func(tx db.Tx) error {
-			if err := tx.QueryRow(c.Request.Context(), `
+			ctx := c.Request.Context()
+			if err := tx.QueryRow(ctx, `
 				SELECT r.name
 				FROM sacco_memberships m
 				JOIN roles r ON r.id = m.role_id
@@ -469,10 +471,20 @@ func retireStaff(pool *db.Pool) gin.HandlerFunc {
 				userID, saccoID).Scan(&targetRole); err != nil {
 				return err
 			}
-			if id.Scope != auth.ScopePlatform && !staffRolesForScope(auth.ScopeTenant)[targetRole] {
+			// D19 ladder (D24): a tenant manager may retire what it could have
+			// granted, plus a customer belonging in its own SACCO.
+			if !mayAdministerRole(id.Scope, targetRole) {
 				return errRoleAbove
 			}
-			if _, err := tx.Exec(c.Request.Context(), `
+			// D21: the SACCO must keep somebody who can run it.
+			sole, err := soleOpsManager(ctx, tx, saccoID, userID)
+			if err != nil {
+				return err
+			}
+			if sole {
+				return errLastOpsManager
+			}
+			if _, err := tx.Exec(ctx, `
 				UPDATE sacco_memberships
 				   SET retired_at = now(), status = 'retired'
 				 WHERE user_id = $1 AND sacco_id = $2 AND retired_at IS NULL`,
@@ -480,14 +492,25 @@ func retireStaff(pool *db.Pool) gin.HandlerFunc {
 				return err
 			}
 			// Leaving the crew row active would keep a retired person in vehicle pickers.
-			_, err := tx.Exec(c.Request.Context(), `
+			if _, err := tx.Exec(ctx, `
 				UPDATE crew_members SET retired_at = now()
 				 WHERE sacco_id = $1 AND user_id = $2 AND retired_at IS NULL`,
-				saccoID, userID)
-			return err
+				saccoID, userID); err != nil {
+				return err
+			}
+			// D24: who retired this person, and when. Written in the same
+			// transaction, so the action and its record cannot disagree.
+			return recordMembershipEvent(ctx, tx, saccoID, userID, id.UserID,
+				"retired", &targetRole, req.Note)
 		})
 		if errors.Is(err, errRoleAbove) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "you may not retire that role"})
+			return
+		}
+		if errors.Is(err, errLastOpsManager) {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "a SACCO must keep at least one operations manager",
+			})
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -1,0 +1,43 @@
+meta {
+  name: Unblock sign-in (D24, platform only)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/people/{{personUserId}}/unblock
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "sacco_id": {{saccoId}},
+    "note": "Bruno proof — access restored"
+  }
+}
+
+tests {
+  test("200 — the person can sign in again", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b.blocked).to.equal(false);
+    expect(String(b.user_id)).to.equal(String(bru.getEnvVar("personUserId")));
+  });
+}
+
+docs {
+  Restores sign-in access. Undoing a block is deliberately frictionless —
+  one call, no confirmation — because the cost of a wrong block is a person
+  locked out of their work.
+
+  Both block and unblock append a `membership_events` row, so the pair
+  shows up in the roster's `last_event` and in the audit history.
+}

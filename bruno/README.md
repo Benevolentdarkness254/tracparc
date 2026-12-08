@@ -11,7 +11,7 @@ replay and role-violation cases. Requests live in feature folders; each has a
 | `00-health.bru` (root) | `GET /healthz` |
 | `01-auth/` | OTP request, verify, password login (D10), refresh, refresh-replay (negative), set password, my credentials — the folder signs in first, so a run needs no pre-existing token |
 | `08-track/` | public track, public tracking, unknown-code 404 |
-| `02-admin/` | onboard a SACCO (D21) — platform scope only; creates a tenant, so it is destructive to the fixture — and switch workspace (D22), which moves the session into another SACCO |
+| `02-admin/` | onboard a SACCO (D21) — platform scope only; creates a tenant, so it is destructive to the fixture — switch workspace (D22), which moves the session into another SACCO; and people administration (D24): the roster, retire → reinstate, block → unblock sign-in. The people requests act on `personUserId` (Grace, a seeded customer) and put the fixture back themselves, but a run still ends with `make db-test-reset` |
 | `02-parcels/` | register, get, my list, my detail, rates |
 | `03-custody/` | batch events, replay duplicate, positions, authenticated tracking |
 | `05-notifications/` | inbox, invalid-limit 400 |

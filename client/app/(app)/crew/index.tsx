@@ -32,6 +32,9 @@ export default function CrewScreen() {
   const [picked, setPicked] = useState<Map<number, string>>(() => new Map());
   const [busyUser, setBusyUser] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Assigned rows stay compact: the vehicle and the two actions are enough.
+  // The picker only appears once the user asks to change the assignment.
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
 
   const query = useQuery({
     queryKey: ['crew-assignments'],
@@ -62,11 +65,25 @@ export default function CrewScreen() {
         return next;
       });
       await queryClient.invalidateQueries({ queryKey: ['crew-assignments'] });
+      setExpanded((current) => {
+        const next = new Set(current);
+        next.delete(userId);
+        return next;
+      });
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
       setBusyUser(null);
     }
+  }
+
+  function toggleExpanded(userId: number, open: boolean) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (open) next.add(userId);
+      else next.delete(userId);
+      return next;
+    });
   }
 
   if (!isStaff) {
@@ -107,40 +124,65 @@ export default function CrewScreen() {
               : 'Unassigned'}
           </Text>
         </View>
-        <SelectField
-          label="Vehicle"
-          value={chosen}
-          options={vehicleOptions}
-          onSelect={(v) =>
-            setPicked((current) => {
-              const next = new Map(current);
-              next.set(assignment.user_id, v);
-              return next;
-            })
-          }
-          placeholder="Select a vehicle…"
-          disabled={busy}
-          testID={`crew-vehicle-select-${assignment.user_id}`}
-        />
-        <View style={styles.actions}>
-          <PrimaryButton
-            title="Assign"
-            onPress={() => {
-              if (chosen !== null) void assign(assignment.user_id, Number(chosen));
-            }}
-            disabled={chosen === null || busy}
-            loading={busy}
-            testID={`crew-assign-${assignment.user_id}`}
-          />
-          {assignment.vehicle_id != null ? (
+        {assignment.vehicle_id != null && !expanded.has(assignment.user_id) ? (
+          <View style={styles.actions}>
+            <SecondaryButton
+              title="Change vehicle"
+              onPress={() => toggleExpanded(assignment.user_id, true)}
+              disabled={busy}
+              testID={`crew-change-${assignment.user_id}`}
+            />
             <SecondaryButton
               title="Unassign"
               onPress={() => void assign(assignment.user_id, null)}
               disabled={busy}
               testID={`crew-unassign-${assignment.user_id}`}
             />
-          ) : null}
-        </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.assignRow}>
+              <View style={styles.picker}>
+                <SelectField
+                  label="Vehicle"
+                  value={chosen}
+                  options={vehicleOptions}
+                  onSelect={(v) =>
+                    setPicked((current) => {
+                      const next = new Map(current);
+                      next.set(assignment.user_id, v);
+                      return next;
+                    })
+                  }
+                  placeholder="Select a vehicle…"
+                  disabled={busy}
+                  testID={`crew-vehicle-select-${assignment.user_id}`}
+                />
+              </View>
+              {/* The picker carries its own bottom margin; match it so the
+                  button lines up with the trigger, not the margin box. */}
+              <View style={styles.assignAction}>
+                <PrimaryButton
+                  title="Assign"
+                  onPress={() => {
+                    if (chosen !== null) void assign(assignment.user_id, Number(chosen));
+                  }}
+                  disabled={chosen === null || busy}
+                  loading={busy}
+                  testID={`crew-assign-${assignment.user_id}`}
+                />
+              </View>
+            </View>
+            {assignment.vehicle_id != null ? (
+              <SecondaryButton
+                title="Cancel"
+                onPress={() => toggleExpanded(assignment.user_id, false)}
+                disabled={busy}
+                testID={`crew-cancel-${assignment.user_id}`}
+              />
+            ) : null}
+          </>
+        )}
       </View>
     );
   };
@@ -185,4 +227,7 @@ const styles = StyleSheet.create({
   },
   rowMain: { gap: spacing.xs },
   actions: { flexDirection: 'row', gap: spacing.sm },
+  assignRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
+  assignAction: { marginBottom: spacing.md },
+  picker: { flex: 1, minWidth: 0 },
 });

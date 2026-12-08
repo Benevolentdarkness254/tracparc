@@ -8,9 +8,11 @@ import { useProfile } from './useProfile';
 export function AccountAvatar({
   size = 36,
   testID = 'account-avatar',
+  actionable = true,
 }: {
   size?: number;
   testID?: string;
+  actionable?: boolean;
 }) {
   const router = useRouter();
   const identity = useAuthStore((s) => s.identity);
@@ -24,7 +26,7 @@ export function AccountAvatar({
       phone={profile.data?.phone}
       size={size}
       testID={testID}
-      onPress={() => router.push('/account')}
+      onPress={actionable ? () => router.push('/account') : undefined}
     />
   );
 }

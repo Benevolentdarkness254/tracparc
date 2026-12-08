@@ -1,0 +1,52 @@
+meta {
+  name: Block sign-in (D24, platform only)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/people/{{personUserId}}/block
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "sacco_id": {{saccoId}},
+    "note": "Bruno proof — blocked and unblocked by the collection"
+  }
+}
+
+tests {
+  test("200 — the person can no longer sign in", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b.blocked).to.equal(true);
+    expect(String(b.user_id)).to.equal(String(bru.getEnvVar("personUserId")));
+  });
+}
+
+docs {
+  The sharpest tool in people administration, which is why it is TracPrac
+  staff only: a SACCO's own operations manager gets 403 "TracPrac staff
+  only". A block is GLOBAL — it stops that person signing in anywhere on
+  TracPrac — so a tenant must never be able to lock someone out of another
+  tenant's app.
+
+  It sets `users.retired_at` through a SECURITY DEFINER door. Password
+  sign-in then answers the same non-enumerable 401 "invalid credentials" as
+  a wrong password, so the block is not a probe for who exists.
+
+  Refusals: your own account → 400; a TracPrac staff account → 403
+  "TracPrac staff accounts are managed outside the app"; the sole operations
+  manager → 409; no belonging in the named SACCO → 404.
+
+  The next request unblocks. Run `make db-test-reset` after a full run.
+}

@@ -190,7 +190,9 @@ const styles = StyleSheet.create({
   },
   rowIcon: { marginRight: 2 },
   value: { marginLeft: 'auto', flexShrink: 1 },
-  table: { borderWidth: 1, borderRadius: radius.base, overflow: 'hidden' },
+  // flexGrow lets a narrow table fill the card instead of hugging its cells;
+  // a wide one still overflows and scrolls.
+  table: { flexGrow: 1, borderWidth: 1, borderRadius: radius.base, overflow: 'hidden' },
   tableScroll: { minWidth: '100%' },
   tableHeader: { flexDirection: 'row', padding: spacing.sm, gap: spacing.md },
   tableRow: { flexDirection: 'row', padding: spacing.sm, gap: spacing.md, borderTopWidth: StyleSheet.hairlineWidth },

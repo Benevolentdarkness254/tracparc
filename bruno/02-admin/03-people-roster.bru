@@ -1,0 +1,52 @@
+meta {
+  name: People roster (D24)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/admin/people?sacco_id={{saccoId}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+tests {
+  test("200 — the roster lists staff AND customers", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b.people).to.be.an("array");
+    expect(b.people.length).to.be.greaterThan(0);
+    expect(b).to.have.property("active_count");
+    expect(b).to.have.property("ops_manager_count");
+  });
+
+  test("platform staff may block a sign-in", function () {
+    expect(res.getBody().can_block_sign_in).to.equal(true);
+  });
+}
+
+docs {
+  D24 (ANCHOR §17): the read that was missing. Before it the only list an
+  administrator saw was INVITATIONS, so anyone who arrived by seed, import,
+  self-join or a first parcel was invisible — and could not be retired,
+  because the retire button only ever rendered on an accepted invitation.
+
+  Retired people are INCLUDED: they are the rows a reinstatement acts on.
+  Each row carries `last_event` — the most recent `membership_events` row
+  (action, actor, when, optional note) — so "who removed this person" is
+  answerable after the fact.
+
+  `can_block_sign_in` is true only for platform staff; a SACCO's own
+  operations manager sees false and the client hides those buttons.
+
+  Filters: `role`, `status` (active|retired) and `q` (name or phone).
+  A tenant session is always scoped to its own SACCO; only platform staff
+  may name another one.
+}

@@ -1,0 +1,48 @@
+meta {
+  name: Reinstate a belonging (D24)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/people/{{personUserId}}/reinstate
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{platformUserId}}
+  X-Sacco-Id: {{saccoId}}
+  X-Role: {{platformRole}}
+  Authorization: Bearer {{access_token}}
+}
+
+body:json {
+  {
+    "sacco_id": {{saccoId}},
+    "note": "Bruno proof — back on the roster"
+  }
+}
+
+tests {
+  test("200 — the retirement is undone", function () {
+    expect(res.getStatus()).to.equal(200);
+    const b = res.getBody();
+    expect(b.retired).to.equal(false);
+    expect(String(b.user_id)).to.equal(String(bru.getEnvVar("personUserId")));
+  });
+}
+
+docs {
+  The undo for a retirement. Requires a RETIRED membership in the named
+  SACCO, otherwise 404 "retired membership not found".
+
+  For a platform caller this ALSO lifts a sign-in block, because "remove
+  this user" is one act to the administrator who did it and should be one
+  act to undo. A tenant caller leaves the block in place and the response
+  says `blocked: true`.
+
+  Refusals: 403 "you may not reinstate that role"; 409 "this person already
+  holds a staff role at another SACCO" (D17 — one staff role, one SACCO);
+  409 "an active record already exists for this person".
+}

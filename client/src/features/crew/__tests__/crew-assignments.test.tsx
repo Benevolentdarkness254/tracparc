@@ -116,6 +116,8 @@ it('assigns a crew member to the picked vehicle', async () => {
   const view = await renderWithProviders(<CrewScreen />);
   await waitFor(() => expect(view.getByTestId('crew-list')).toBeTruthy());
 
+  // An assigned row keeps its picker collapsed until the user asks to change it.
+  await fireEvent.press(view.getByTestId('crew-change-2'));
   await fireEvent.press(view.getByTestId('crew-vehicle-select-2-trigger'));
   await waitFor(() => expect(view.getByTestId('crew-vehicle-select-2-option-2')).toBeTruthy());
   await fireEvent.press(view.getByTestId('crew-vehicle-select-2-option-2'));

@@ -265,6 +265,12 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.POST("/admin/staff/invitations", createInvitation(pool))
 		v1.POST("/admin/staff/invitations/:id/revoke", revokeInvitation(pool))
 		v1.POST("/admin/staff/retire/:userId", retireStaff(pool))
+		// People administration (D24): the roster of everyone who belongs to
+		// the SACCO, plus the reversible actions on a person.
+		v1.GET("/admin/people", listPeople(pool))
+		v1.POST("/admin/people/:userId/reinstate", reinstatePerson(pool))
+		v1.POST("/admin/people/:userId/block", setPersonBlocked(pool, true))
+		v1.POST("/admin/people/:userId/unblock", setPersonBlocked(pool, false))
 		// The SACCO's public profile and counter QR link; the slug is stable
 		// because it is published.
 		v1.GET("/admin/sacco/profile", getSaccoProfile(pool))

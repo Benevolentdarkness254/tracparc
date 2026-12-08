@@ -88,12 +88,10 @@ function LocationPanel({ state }: { state: import('../../src/lib/api/endpoints')
   return (
     <Card testID="public-tracking">
       <DataRow label="Location" value={state.label || 'Not yet handed over'} testID="public-location" />
-      <DataRow label="Source" value={state.location_source} testID="public-source" />
-      {state.vehicle_id ? <DataRow label="Vehicle" value={`#${state.vehicle_id}`} testID="public-vehicle" /> : null}
       {state.gps ? (
         <DataRow
           label="GPS"
-          value={`${state.gps.lat.toFixed(4)}, ${state.gps.lon.toFixed(4)}${state.gps_stale ? ' (stale)' : ''}`}
+          value={`${state.gps.lat.toFixed(4)}, ${state.gps.lon.toFixed(4)}`}
           testID="public-gps"
         />
       ) : null}
