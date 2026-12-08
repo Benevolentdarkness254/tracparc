@@ -7,6 +7,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   Screen,
   SecondaryButton,
+  StatusChip,
   ThemeToggle,
   itemsForRole,
   type AppRole,
@@ -18,6 +19,10 @@ import { useAuthStore } from '../../src/lib/auth/authStore';
 import { useSyncStore } from '../../src/lib/sync/syncService';
 import { AccountAvatar } from '../../src/features/account/AccountAvatar';
 import { useProfile } from '../../src/features/account/useProfile';
+import { useMemberships } from '../../src/features/account/useMemberships';
+import { useMyParcels } from '../../src/features/parcels/useMyParcels';
+import { formatTime } from '../../src/lib/format/datetime';
+import type { ParcelStatus } from '../../src/theme/tokens';
 import { useConfigState, useConflicts } from '../../src/features/registry/useRegistry';
 import { roleLabel } from '../../src/lib/roleLabels';
 import type { ConfigStateRow } from '../../src/lib/api/endpoints';
@@ -30,22 +35,6 @@ function greeting(): string {
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
-}
-
-function primaryRoute(role: string): string {
-  switch (role) {
-    case 'parcel_ops_manager':
-    case 'observer':
-      return '/analytics';
-    case 'tech_admin':
-      // The registry overview is the administrator's front door.
-      return '/registry';
-    case 'depot_handler':
-    case 'vehicle_crew':
-      return '/custody';
-    default:
-      return '/parcels';
-  }
 }
 
 // Grid items grow to fill the row. On a phone two per row keep the dashboard
@@ -191,21 +180,30 @@ export default function Home() {
   const clear = useAuthStore((s) => s.clear);
   const synced = useSyncStore((s) => s.lastSyncedAt);
   const profile = useProfile();
+  const memberships = useMemberships();
 
   const role = identity?.role ?? 'customer';
-  const primaryHref = primaryRoute(role);
-  // Home is a destination in the nav already; a shortcut back to Home is noise.
-  const allShortcuts = itemsForRole(role as AppRole).filter((item) => item.key !== 'home');
-  // On a phone the bottom bar already carries every destination; a second
-  // full-length list would double the nav and bury the content. Keep the
-  // role's front door plus three others.
-  const shortcuts = isMobile
-    ? [
-        ...allShortcuts.filter((item) => item.route === primaryHref),
-        ...allShortcuts.filter((item) => item.route !== primaryHref).slice(0, 3),
-      ]
-    : allShortcuts;
+  const scope = identity?.scope ?? 'tenant';
+  const isCustomer = role === 'customer' || role === 'sender' || role === 'recipient';
+  const myParcels = useMyParcels(isCustomer);
   const isAdmin = ADMIN_ROLES.includes(role);
+
+  // The roles with no dashboard of their own (depot, observer) keep the shortcut
+  // grid on a phone; for everyone else the tab bar already lists the destinations.
+  const showShortcuts = !isCustomer && (!isMobile || !isAdmin);
+  const shortcuts = itemsForRole(role as AppRole).filter((item) => item.key !== 'home');
+
+  // SACCO 0 is the network scope, not a real workspace: name what the session is.
+  const saccoName = memberships.data?.memberships?.[0]?.sacco_name;
+  const workspace =
+    scope === 'platform'
+      ? 'All SACCOs'
+      : scope === 'network'
+        ? 'Customer network'
+        : saccoName ?? (identity?.saccoId && identity.saccoId !== '0' ? `SACCO ${identity.saccoId}` : 'SACCO');
+  const recentParcels = [...(myParcels.data ?? [])]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .slice(0, 2);
 
   return (
     <Screen title="Home" testID="home-screen" right={<ThemeToggle testID="home-theme" />}>
@@ -259,7 +257,7 @@ export default function Home() {
                   fontSize: type.bodySm.fontSize,
                 }}
               >
-                {synced ? `Last synced ${new Date(synced).toLocaleTimeString()}` : 'Offline queue ready'}
+                {synced ? `Last synced ${formatTime(synced)}` : 'Offline queue ready'}
               </ExpoText>
             </View>
           </Row>
@@ -278,71 +276,133 @@ export default function Home() {
               {profile.data?.name ?? `Account ${identity?.userId ?? '—'}`}
             </Text>
             <Text testID="home-sacco" numberOfLines={1} style={[type.labelSm, { color: colors.onSurfaceVariant }]}>
-              SACCO {identity?.saccoId ?? '—'} · {roleLabel(role)}
+              {scope === 'network' ? workspace : `${workspace} · ${roleLabel(role)}`}
             </Text>
           </View>
         </View>
 
         {isAdmin ? <AdminDashboard /> : null}
 
-        <View style={styles.workspaceHeading}>
-          <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
-            <ExpoText
-              textStyle={{
-                color: colors.onSurface,
-                fontFamily: type.headlineSm.fontFamily,
-                fontSize: type.headlineSm.fontSize,
-                fontWeight: '600',
-              }}
-            >
-              Quick actions
-            </ExpoText>
-          </Host>
-        </View>
-        <View style={[styles.grid, { marginTop: spacing.md }]}>
-          {shortcuts.map((item) => {
-            const primary = item.route === primaryRoute(role);
-            return (
+        {/* Customers get their real work here instead of a second nav list. */}
+        {isCustomer ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <Text style={[type.headlineSm, { color: colors.onSurface, fontWeight: '600' }]}>
+                Your parcels
+              </Text>
               <TouchableOpacity
-                key={item.key}
-                testID={primary ? 'home-primary-route' : `home-shortcut-${item.key}`}
+                testID="home-view-parcels"
                 accessibilityRole="button"
-                accessibilityLabel={item.label}
-                onPress={() => router.push(item.route as never)}
-                style={[
-                  styles.shortcut,
-                  gridItem(columns, isMobile),
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: primary ? colors.primary : colors.outlineVariant,
-                    borderWidth: primary ? 2 : 1,
-                  },
-                ]}
+                accessibilityLabel="View all parcels"
+                onPress={() => router.push('/parcels')}
               >
-                <View style={[styles.shortcutIcon, { backgroundColor: colors.secondaryContainer }]}>
-                  <MaterialCommunityIcons
-                    name={item.icon as never}
-                    size={22}
-                    color={primary ? colors.primary : colors.onSecondaryContainer}
-                  />
-                </View>
-                <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
-                  <ExpoText
-                    numberOfLines={2}
-                    textStyle={{
-                      color: colors.onSurface,
-                      fontFamily: type.labelMd.fontFamily,
-                      fontSize: type.labelMd.fontSize,
-                      fontWeight: '600',
-                    }}
-                  >
-                    {item.label}
-                  </ExpoText>
-                </Host>
+                <Text style={[type.labelMd, { color: colors.primary, fontWeight: '600' }]}>
+                  View all
+                </Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
+            </View>
+            {myParcels.isLoading ? (
+              <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                Loading parcels…
+              </Text>
+            ) : recentParcels.length === 0 ? (
+              <Text testID="home-no-parcels" style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                No parcels yet. Register one at a counter, or ask someone to send you one.
+              </Text>
+            ) : (
+              recentParcels.map((parcel, index) => (
+                <TouchableOpacity
+                  key={parcel.id}
+                  testID={`home-parcel-${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Parcel ${parcel.code}, ${parcel.status}`}
+                  onPress={() =>
+                    router.push({ pathname: '/parcels/[code]', params: { code: parcel.code } })
+                  }
+                  style={[
+                    styles.parcelRow,
+                    { backgroundColor: colors.card, borderColor: colors.outlineVariant },
+                  ]}
+                >
+                  <View style={styles.parcelText}>
+                    <Text style={[type.labelMd, { color: colors.onSurface }]}>{parcel.code}</Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[type.bodySm, { color: colors.onSurfaceVariant }]}
+                    >
+                      {parcel.origin && parcel.destination
+                        ? `${parcel.origin} → ${parcel.destination}`
+                        : parcel.other_name
+                          ? parcel.my_role === 'sender'
+                            ? `Sent to ${parcel.other_name}`
+                            : `From ${parcel.other_name}`
+                          : parcel.my_role === 'sender'
+                            ? 'You sent this'
+                            : 'Sent to you'}
+                    </Text>
+                  </View>
+                  <StatusChip status={parcel.status as ParcelStatus} testID={`home-parcel-status-${index}`} />
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {showShortcuts ? (
+          <>
+            <View style={styles.workspaceHeading}>
+              <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
+                <ExpoText
+                  textStyle={{
+                    color: colors.onSurface,
+                    fontFamily: type.headlineSm.fontFamily,
+                    fontSize: type.headlineSm.fontSize,
+                    fontWeight: '600',
+                  }}
+                >
+                  Shortcuts
+                </ExpoText>
+              </Host>
+            </View>
+            <View style={[styles.grid, { marginTop: spacing.md }]}>
+              {shortcuts.map((item) => (
+                <TouchableOpacity
+                  key={item.key}
+                  testID={`home-shortcut-${item.key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  onPress={() => router.push(item.route as never)}
+                  style={[
+                    styles.shortcut,
+                    gridItem(columns, isMobile),
+                    { backgroundColor: colors.card, borderColor: colors.outlineVariant },
+                  ]}
+                >
+                  <View style={[styles.shortcutIcon, { backgroundColor: colors.secondaryContainer }]}>
+                    <MaterialCommunityIcons
+                      name={item.icon as never}
+                      size={22}
+                      color={colors.onSecondaryContainer}
+                    />
+                  </View>
+                  <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
+                    <ExpoText
+                      numberOfLines={2}
+                      textStyle={{
+                        color: colors.onSurface,
+                        fontFamily: type.labelMd.fontFamily,
+                        fontSize: type.labelMd.fontSize,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {item.label}
+                    </ExpoText>
+                  </Host>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <View style={{ marginTop: spacing.lg, marginBottom: spacing.xl }}>
           <SecondaryButton title="Sign out" onPress={() => void clear()} fullWidth testID="home-signout" />
@@ -378,6 +438,23 @@ const styles = StyleSheet.create({
   },
   accountText: { flex: 1, minWidth: 0 },
   section: { marginTop: spacing.lg },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  parcelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.base,
+    marginBottom: spacing.sm,
+    minHeight: 56,
+  },
+  parcelText: { flex: 1, minWidth: 0 },
   workspaceHeading: { marginTop: spacing.lg },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   shortcut: {

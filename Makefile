@@ -45,6 +45,7 @@ LAN_IP ?= $(shell ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1{split
 .PHONY: build test-unit test-integration test-system test-e2e test-all \
         db-test-reset db-test-migrate db-demo-reset db-demo-ensure \
         demo-password demo-up demo-down demo-reset \
+        demo-logs demo-log-api demo-log-web \
         start-test-server stop-test-server \
         docker-build docker-up docker-down docker-logs docker-reset docker-buildx
 
@@ -167,6 +168,19 @@ demo-down:
 	done
 	@sleep 2
 	@echo "demo stopped"
+
+# Tail the demo logs. Use Ctrl-C to stop.
+#   make demo-logs          # both API + web
+#   make demo-log-api       # API only
+#   make demo-log-web       # web only
+demo-logs:
+	@tail -n 50 -f "$(DEMO_LOG_DIR)/demo-api.log" "$(DEMO_LOG_DIR)/demo-web.log"
+
+demo-log-api:
+	@tail -n 50 -f "$(DEMO_LOG_DIR)/demo-api.log"
+
+demo-log-web:
+	@tail -n 50 -f "$(DEMO_LOG_DIR)/demo-web.log"
 
 test-integration: db-test-reset
 	cd server && TRACPARC_TEST_DATABASE_URL="$(TEST_APP_URL)" go test -tags=integration ./cmd/tracparc/... -v

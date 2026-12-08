@@ -9,6 +9,7 @@ export { EmptyState, ErrorState, LoadingState } from './States';
 export { OfflineBanner, ProgressBar, Snackbar } from './Feedback';
 export { SelectField, type SelectOption, type SelectFieldProps } from './SelectField';
 export { ParcelMap, type ParcelMapProps } from './ParcelMap';
+export { DepotMap, type DepotMapProps } from './DepotMap';
 export { Avatar, type AvatarProps } from './Avatar';
 export { ThemeToggle } from './ThemeToggle';
 export { BrandLogo, type BrandLogoProps } from './BrandLogo';

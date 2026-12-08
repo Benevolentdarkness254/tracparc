@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -206,7 +207,7 @@ func sessionWorkspace(ctx context.Context, pool *db.Pool, saccoID int64, scope s
 // stored choice — or one that no longer holds — the sign-in default stands.
 func effectiveWorkspace(ctx context.Context, pool *db.Pool, userID, saccoID int64, scope, role string) (string, int64, string, error) {
 	var storedScope, storedRole string
-	var storedSacco int64
+	var storedSacco sql.NullInt64
 	err := db.InTx(ctx, pool, func(tx db.Tx) error {
 		return tx.QueryRow(ctx,
 			`SELECT scope, sacco_id, role FROM auth_workspace_of($1)`, userID).
@@ -217,8 +218,8 @@ func effectiveWorkspace(ctx context.Context, pool *db.Pool, userID, saccoID int6
 		// No stored choice, or one that no longer holds: the default stands.
 	case err != nil:
 		return scope, saccoID, role, err
-	case storedScope == scope:
-		return storedScope, storedSacco, storedRole, nil
+	case storedScope == scope && storedSacco.Valid:
+		return storedScope, storedSacco.Int64, storedRole, nil
 	}
 	switch scope {
 	case auth.ScopeNetwork:

@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api/endpoints';
 import { rememberParcel } from '../../lib/custody/capture';
 
-export function useMyParcels() {
+export function useMyParcels(enabled = true) {
   return useQuery({
     queryKey: ['my-parcels'],
+    enabled,
     queryFn: async () => {
       const parcels = await endpoints.getMyParcels();
       for (const p of parcels) rememberParcel(p.id, p.code);

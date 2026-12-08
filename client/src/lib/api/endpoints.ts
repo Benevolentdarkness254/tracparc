@@ -281,6 +281,28 @@ export interface ImportReportRow {
   created_at: string;
 }
 
+// Depot handler locations: depot lat/lon for map pins and explicit
+// depot→handler assignments. Ops manager / tech_admin only (server 403s).
+export interface DepotLocation {
+  depot_id: number;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+}
+export interface DepotHandlerAssignment {
+  assignment_id: number;
+  handler_user_id: number;
+  handler_name: string;
+  handler_phone: string;
+  depot_id: number;
+  depot_name: string;
+  latitude: number | null;
+  longitude: number | null;
+  assigned_at: string | null;
+  retired_at: string | null;
+  status: string;
+}
+
 export const endpoints = {
   getParcel: (code: string) => api.get<ParcelDetail>(`/v1/parcels/${code}`).then((r) => r.data),
   getMyParcels: () => api.get<{ parcels: MyParcel[] }>('/v1/my/parcels').then((r) => r.data.parcels),
@@ -362,4 +384,43 @@ export const endpoints = {
   getImportReports: (limit = 50) => api.get<{ reports: ImportReportRow[] }>('/v1/admin/import/reports', { params: { limit } }).then((r) => r.data.reports),
   postImport: (domain: string, source: 'api' | 'file', dryRun: boolean) =>
     api.post<ImportOutcome>(`/v1/admin/import/${domain}`, null, { params: { source, dry_run: dryRun ? '1' : '0' } }).then((r) => r.data),
+};
+
+export const depotEndpoints = {
+  getDepotLocation: (depotId: number) =>
+    api.get<DepotLocation>(`/v1/admin/depots/${depotId}/location`).then((r) => r.data),
+  setDepotLocation: (depotId: number, latitude: number, longitude: number, note?: string) =>
+    api
+      .put<DepotLocation>(`/v1/admin/depots/${depotId}/location`, {
+        latitude,
+        longitude,
+        note: note ?? '',
+      })
+      .then((r) => r.data),
+  getDepotHandlerAssignments: () =>
+    api
+      .get<{ sacco_id: number; assignments: DepotHandlerAssignment[] }>(
+        '/v1/admin/depot-handler-assignments',
+      )
+      .then((r) => r.data),
+  assignDepotHandler: (handlerUserId: number, depotId: number, note?: string) =>
+    api
+      .post<{ assignment: DepotHandlerAssignment }>('/v1/admin/depot-handler-assignments', {
+        handler_user_id: handlerUserId,
+        depot_id: depotId,
+        note: note ?? '',
+      })
+      .then((r) => r.data.assignment),
+  retireDepotHandlerAssignment: (assignmentId: number) =>
+    api
+      .post<{ assignment: DepotHandlerAssignment }>(
+        `/v1/admin/depot-handler-assignments/${assignmentId}/retire`,
+      )
+      .then((r) => r.data.assignment),
+  reinstateDepotHandlerAssignment: (assignmentId: number) =>
+    api
+      .post<{ assignment: DepotHandlerAssignment }>(
+        `/v1/admin/depot-handler-assignments/${assignmentId}/reinstate`,
+      )
+      .then((r) => r.data.assignment),
 };

@@ -276,6 +276,25 @@ func NewRouter(cfg config.Config, pool *db.Pool) *gin.Engine {
 		v1.GET("/admin/sacco/profile", getSaccoProfile(pool))
 		v1.PUT("/admin/sacco/profile", putSaccoProfile(pool))
 		v1.GET("/admin/sacco/onboarding-link", getOnboardingLink(pool))
+		// SACCO registry (000019): tenant lifecycle management for TracPrac
+		// staff. Onboarding creates a SACCO; the registry governs its life
+		// on the platform — status, registration, county, audit trail.
+		v1.GET("/admin/saccos/registry", listSaccos(pool))
+		v1.GET("/admin/saccos/registry/:id", getSacco(pool))
+		v1.PUT("/admin/saccos/registry/:id", updateSacco(pool))
+		v1.POST("/admin/saccos/registry/:id/retire", retireSacco(pool))
+		v1.POST("/admin/saccos/registry/:id/reactivate", reactivateSacco(pool))
+		v1.GET("/admin/saccos/registry/:id/users", listSaccoUsers(pool))
+		v1.GET("/admin/saccos/registry/:id/audit", listSaccoAudit(pool))
+		// Depot handler locations (000020): depot lat/lon for map pins
+		// and explicit depot→handler assignments. Controlled by the depot's
+		// SACCO ops manager or TracPrac tech_admin.
+		v1.GET("/admin/depots/:id/location", getDepotLocation(pool))
+		v1.PUT("/admin/depots/:id/location", setDepotLocation(pool))
+		v1.GET("/admin/depot-handler-assignments", listDepotHandlerAssignments(pool))
+		v1.POST("/admin/depot-handler-assignments", assignDepotHandler(pool))
+		v1.POST("/admin/depot-handler-assignments/:id/retire", retireDepotHandlerAssignment(pool))
+		v1.POST("/admin/depot-handler-assignments/:id/reinstate", reinstateDepotHandlerAssignment(pool))
 		v1.POST("/issue-reports", postIssueReport(pool))
 		v1.GET("/admin/issue-reports", listIssueReports(pool))
 

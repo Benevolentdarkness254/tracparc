@@ -290,6 +290,246 @@ VALUES
 INSERT INTO vehicle_positions (sacco_id, vehicle_id, lat, lon, recorded_at)
 VALUES (1, 1, -0.303099, 36.080025, now());
 
+-- ------------------------------------------------------------------------
+-- Additional SACCOs for onboarding testing (registry fields populated so
+-- the /v1/admin/saccos/registry list shows real tenant data for platform
+-- staff to manage — retire, reactivate, update registration, etc.).
+-- Each SACCO gets 5 users: parcel_ops_manager, depot_handler, vehicle_crew,
+-- and 2 customers — mirroring the pilot SACCO's staffing pattern (D17).
+-- ------------------------------------------------------------------------
+
+-- More SACCOs --------------------------------------------------------------
+INSERT INTO saccos (id, name, slug, tagline, contact_phone,
+                    registration_number, county, physical_address, website, email,
+                    created_at) OVERRIDING SYSTEM VALUE
+VALUES
+    (2, 'Mombasa Coastal Express', 'mombasa-coastal-express',
+        'Parcels to the coast and back.', '+254711000001',
+        'KRB/SACCO/2024/002', 'Mombasa',
+        'Moi Avenue, Mombasa', 'https://mombasacoastal.example.co.ke',
+        'ops@mombasacoastal.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (3, 'Rift Valley Transporters', 'rift-valley-transporters',
+        'Across the Rift, on time.', '+254711000002',
+        'KRB/SACCO/2024/003', 'Nakuru',
+        'Kenyatta Avenue, Nakuru', 'https://riftvalley.example.co.ke',
+        'ops@riftvalley.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (4, 'Western Kenya Haulage', 'western-kenya-haulage',
+        'Kisumu to Busia and beyond.', '+254711000003',
+        'KRB/SACCO/2024/004', 'Kisumu',
+        'Oginga Odinga Road, Kisumu', 'https://westkenya.example.co.ke',
+        'ops@westkenya.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (5, 'Central Kenya Couriers', 'central-kenya-couriers',
+        'Nairobi to Nanyuki, daily.', '+254711000004',
+        'KRB/SACCO/2024/005', 'Nyeri',
+        'Kimathi Street, Nyeri', 'https://centralkenya.example.co.ke',
+        'ops@centralkenya.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (6, 'North Eastern Logistics', 'north-eastern-logistics',
+        'Garissa to Mandera and Wajir.', '+254711000005',
+        'KRB/SACCO/2024/006', 'Garissa',
+        'Strategic Reserve Road, Garissa', 'https://nel.example.co.ke',
+        'ops@nel.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (7, 'Coastal Matatu Sacco', 'coastal-matatu-sacco',
+        'Mombasa to Malindi, hourly.', '+254711000006',
+        'KRB/SACCO/2024/007', 'Kilifi',
+        'Kilifi Road, Kilifi', 'https://coastalmatatu.example.co.ke',
+        'ops@coastalmatatu.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (8, 'Eldoret Transit Sacco', 'eldoret-transit-sacco',
+        'Kitale to Eldoret and back.', '+254711000007',
+        'KRB/SACCO/2024/008', 'Uasin Gishu',
+        'Uganda Road, Eldoret', 'https://eldorettransit.example.co.ke',
+        'ops@eldorettransit.example.co.ke',
+        '2026-11-29 22:49:20+03'),
+    (9, 'Nakuru North Sacco', 'nakuru-north-sacco',
+        'Nakuru to Molo and Njoro.', '+254711000008',
+        'KRB/SACCO/2024/009', 'Nakuru',
+        'Nakuru-Nairobi Highway, Nakuru', 'https://nakurunorth.example.co.ke',
+        'ops@nakurunorth.example.co.ke',
+        '2026-11-29 22:49:20+03');
+
+-- Give the pilot SACCO registry data too -----------------------------------
+UPDATE saccos
+   SET registration_number = 'KRB/SACCO/2024/001',
+       county = 'Nairobi',
+       physical_address = 'Muthurwa Market, Nairobi',
+       website = 'https://umojashuttle.example.co.ke',
+       email = 'ops@umojashuttle.example.co.ke'
+ WHERE id = 1;
+
+-- More people (global identities, D17) -------------------------------------
+INSERT INTO users (id, phone, name, created_at, source, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    -- SACCO 2 — Mombasa Coastal Express
+    (11, '+254720000001', 'Said Juma',          '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (12, '+254720000002', 'Zainab Ali',         '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (13, '+254720000003', 'Omar Hassan',        '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (14, '+254720000004', 'Fatma Said',         '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (15, '+254720000005', 'Kassim Omar',        '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 3 — Rift Valley Transporters
+    (16, '+254721000001', 'Peter Kiprotich',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (17, '+254721000002', 'Grace Chepngetich',  '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (18, '+254721000003', 'David Kipkoech',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (19, '+254721000004', 'Esther Chebet',      '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (20, '+254721000005', 'Michael Kimutai',    '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 4 — Western Kenya Haulage
+    (21, '+254722000001', 'Brian Ouma',         '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (22, '+254722000002', 'Mercy Achieng',      '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (23, '+254722000003', 'George Onyango',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (24, '+254722000004', 'Ruth Atieno',        '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (25, '+254722000005', 'Charles Otieno',     '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 5 — Central Kenya Couriers
+    (26, '+254723000001', 'James Mwangi',       '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (27, '+254723000002', 'Rose Wanjiku',       '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (28, '+254723000003', 'John Kamau',         '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (29, '+254723000004', 'Mary Wanjiru',       '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (30, '+254723000005', 'Samuel Njoroge',     '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 6 — North Eastern Logistics
+    (31, '+254724000001', 'Abdirahman Ali',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (32, '+254724000002', 'Fadumo Mohamed',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (33, '+254724000003', 'Ibrahim Hassan',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (34, '+254724000004', 'Khadija Omar',       '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (35, '+254724000005', 'Mohamed Ibrahim',    '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 7 — Coastal Matatu Sacco
+    (36, '+254725000001', 'Juma Mweni',         '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (37, '+254725000002', 'Asha Juma',          '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (38, '+254725000003', 'Hamis Said',         '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (39, '+254725000004', 'Zainab Ali',         '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (40, '+254725000005', 'Omar Juma',          '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 8 — Eldoret Transit Sacco
+    (41, '+254726000001', 'Kipchumba Koech',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (42, '+254726000002', 'Chepkorir Mutai',    '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (43, '+254726000003', 'Kiprotich Bett',     '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (44, '+254726000004', 'Florence Chepkirui', '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (45, '+254726000005', 'John Kirui',         '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    -- SACCO 9 — Nakuru North Sacco
+    (46, '+254727000001', 'Samuel Maina',       '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (47, '+254727000002', 'Grace Wanjiku',      '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (48, '+254727000003', 'Peter Karanja',      '2026-11-29 22:49:20+03', 'file',   '2026-11-30 14:51:41+03', 5),
+    (49, '+254727000004', 'Mercy Wanjiru',      '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL),
+    (50, '+254727000005', 'John Njoroge',       '2026-11-29 22:49:20+03', 'manual', '2026-11-30 14:51:41+03', NULL);
+
+-- More memberships (5 per SACCO, ids 2-9) ----------------------------------
+INSERT INTO sacco_memberships (user_id, sacco_id, role_id, source, external_id, imported_at, imported_by)
+SELECT m.user_id, m.sacco_id, r.id, m.source, m.external_id,
+       '2026-11-30 14:51:41+03', 5
+FROM (VALUES
+    -- SACCO 2
+    (11::bigint, 2, 'parcel_ops_manager', 'import', 'CRE-101'::text),
+    (12::bigint, 2, 'depot_handler',      'import', 'CRE-102'::text),
+    (13::bigint, 2, 'vehicle_crew',       'import', 'CRE-103'::text),
+    (14::bigint, 2, 'customer',           'import', NULL::text),
+    (15::bigint, 2, 'customer',           'import', NULL::text),
+    -- SACCO 3
+    (16::bigint, 3, 'parcel_ops_manager', 'import', 'CRE-201'::text),
+    (17::bigint, 3, 'depot_handler',      'import', 'CRE-202'::text),
+    (18::bigint, 3, 'vehicle_crew',       'import', 'CRE-203'::text),
+    (19::bigint, 3, 'customer',           'import', NULL::text),
+    (20::bigint, 3, 'customer',           'import', NULL::text),
+    -- SACCO 4
+    (21::bigint, 4, 'parcel_ops_manager', 'import', 'CRE-301'::text),
+    (22::bigint, 4, 'depot_handler',      'import', 'CRE-302'::text),
+    (23::bigint, 4, 'vehicle_crew',       'import', 'CRE-303'::text),
+    (24::bigint, 4, 'customer',           'import', NULL::text),
+    (25::bigint, 4, 'customer',           'import', NULL::text),
+    -- SACCO 5
+    (26::bigint, 5, 'parcel_ops_manager', 'import', 'CRE-401'::text),
+    (27::bigint, 5, 'depot_handler',      'import', 'CRE-402'::text),
+    (28::bigint, 5, 'vehicle_crew',       'import', 'CRE-403'::text),
+    (29::bigint, 5, 'customer',           'import', NULL::text),
+    (30::bigint, 5, 'customer',           'import', NULL::text),
+    -- SACCO 6
+    (31::bigint, 6, 'parcel_ops_manager', 'import', 'CRE-501'::text),
+    (32::bigint, 6, 'depot_handler',      'import', 'CRE-502'::text),
+    (33::bigint, 6, 'vehicle_crew',       'import', 'CRE-503'::text),
+    (34::bigint, 6, 'customer',           'import', NULL::text),
+    (35::bigint, 6, 'customer',           'import', NULL::text),
+    -- SACCO 7
+    (36::bigint, 7, 'parcel_ops_manager', 'import', 'CRE-601'::text),
+    (37::bigint, 7, 'depot_handler',      'import', 'CRE-602'::text),
+    (38::bigint, 7, 'vehicle_crew',       'import', 'CRE-603'::text),
+    (39::bigint, 7, 'customer',           'import', NULL::text),
+    (40::bigint, 7, 'customer',           'import', NULL::text),
+    -- SACCO 8
+    (41::bigint, 8, 'parcel_ops_manager', 'import', 'CRE-701'::text),
+    (42::bigint, 8, 'depot_handler',      'import', 'CRE-702'::text),
+    (43::bigint, 8, 'vehicle_crew',       'import', 'CRE-703'::text),
+    (44::bigint, 8, 'customer',           'import', NULL::text),
+    (45::bigint, 8, 'customer',           'import', NULL::text),
+    -- SACCO 9
+    (46::bigint, 9, 'parcel_ops_manager', 'import', 'CRE-801'::text),
+    (47::bigint, 9, 'depot_handler',      'import', 'CRE-802'::text),
+    (48::bigint, 9, 'vehicle_crew',       'import', 'CRE-803'::text),
+    (49::bigint, 9, 'customer',           'import', NULL::text),
+    (50::bigint, 9, 'customer',           'import', NULL::text)
+) AS m(user_id, sacco_id, role_name, source, external_id)
+JOIN roles r ON r.name = m.role_name;
+
+-- Reference data for the new SACCOs (one depot, one route, one vehicle each)
+INSERT INTO depots (id, sacco_id, name, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (13, 2, 'Mombasa Terminus', 'file', 'DEP-101', '2026-11-30 14:44:22+03', 5),
+    (14, 3, 'Nakuru Depot',     'file', 'DEP-201', '2026-11-30 14:44:22+03', 5),
+    (15, 4, 'Kisumu Dock',      'file', 'DEP-301', '2026-11-30 14:44:22+03', 5),
+    (16, 5, 'Nyeri Station',    'file', 'DEP-401', '2026-11-30 14:44:22+03', 5),
+    (17, 6, 'Garissa Hub',      'file', 'DEP-501', '2026-11-30 14:44:22+03', 5),
+    (18, 7, 'Kilifi Stage',     'file', 'DEP-601', '2026-11-30 14:44:22+03', 5),
+    (19, 8, 'Eldoret Stage',    'file', 'DEP-701', '2026-11-30 14:44:22+03', 5),
+    (20, 9, 'Nakuru North Stage','file', 'DEP-801', '2026-11-30 14:44:22+03', 5);
+
+INSERT INTO routes (id, sacco_id, origin, destination, stages, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (5,  2, 'Mombasa', 'Malindi',  '["Kilifi"]',          'file', 'RTE-101', '2026-11-30 14:44:32+03', 5),
+    (6,  3, 'Nakuru',  'Eldoret',  '["Molo"]',            'file', 'RTE-201', '2026-11-30 14:44:32+03', 5),
+    (7,  4, 'Kisumu',  'Busia',    '["Ahero"]',           'file', 'RTE-301', '2026-11-30 14:44:32+03', 5),
+    (8,  5, 'Nairobi', 'Nanyuki',  '["Nanyuki"]',         'file', 'RTE-401', '2026-11-30 14:44:32+03', 5),
+    (9,  6, 'Garissa', 'Mandera',  '["Wajir"]',           'file', 'RTE-501', '2026-11-30 14:44:32+03', 5),
+    (10, 7, 'Mombasa', 'Kilifi',   '["Mariakani"]',       'file', 'RTE-601', '2026-11-30 14:44:32+03', 5),
+    (11, 8, 'Eldoret', 'Kitale',   '["Moiben"]',          'file', 'RTE-701', '2026-11-30 14:44:32+03', 5),
+    (12, 9, 'Nakuru',  'Molo',     '["Rongai"]',          'file', 'RTE-801', '2026-11-30 14:44:32+03', 5);
+
+INSERT INTO vehicles (id, sacco_id, plate, capacity_kg, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (7,  2, 'KMT 100A', 900,  'file', 'VEH-101', '2026-11-30 14:51:41+03', 5),
+    (8,  3, 'KRB 200B', 800,  'file', 'VEH-201', '2026-11-30 14:51:41+03', 5),
+    (9,  4, 'KCB 300C', 1000, 'file', 'VEH-301', '2026-11-30 14:51:41+03', 5),
+    (10, 5, 'KCK 400D', 900,  'file', 'VEH-401', '2026-11-30 14:51:41+03', 5),
+    (11, 6, 'KNL 500E', 750,  'file', 'VEH-501', '2026-11-30 14:51:41+03', 5),
+    (12, 7, 'KCS 600F', 900,  'file', 'VEH-601', '2026-11-30 14:51:41+03', 5),
+    (13, 8, 'KED 700G', 800,  'file', 'VEH-701', '2026-11-30 14:51:41+03', 5),
+    (14, 9, 'KNN 800H', 1000, 'file', 'VEH-801', '2026-11-30 14:51:41+03', 5);
+
+INSERT INTO crew_members (id, sacco_id, user_id, name, source, external_id, imported_at, imported_by) OVERRIDING SYSTEM VALUE
+VALUES
+    (9,  2, 11, 'Said Juma',     'file', 'CRE-101', '2026-11-30 14:51:41+03', 5),
+    (10, 2, 12, 'Zainab Ali',    'file', 'CRE-102', '2026-11-30 14:51:41+03', 5),
+    (11, 2, 13, 'Omar Hassan',   'file', 'CRE-103', '2026-11-30 14:51:41+03', 5),
+    (12, 3, 16, 'Peter Kiprotich','file', 'CRE-201', '2026-11-30 14:51:41+03', 5),
+    (13, 3, 17, 'Grace Chepngetich','file','CRE-202', '2026-11-30 14:51:41+03', 5),
+    (14, 3, 18, 'David Kipkoech', 'file', 'CRE-203', '2026-11-30 14:51:41+03', 5),
+    (15, 4, 21, 'Brian Ouma',    'file', 'CRE-301', '2026-11-30 14:51:41+03', 5),
+    (16, 4, 22, 'Mercy Achieng', 'file', 'CRE-302', '2026-11-30 14:51:41+03', 5),
+    (17, 4, 23, 'George Onyango','file', 'CRE-303', '2026-11-30 14:51:41+03', 5),
+    (18, 5, 26, 'James Mwangi',  'file', 'CRE-401', '2026-11-30 14:51:41+03', 5),
+    (19, 5, 27, 'Rose Wanjiku',  'file', 'CRE-402', '2026-11-30 14:51:41+03', 5),
+    (20, 5, 28, 'John Kamau',    'file', 'CRE-403', '2026-11-30 14:51:41+03', 5),
+    (21, 6, 31, 'Abdirahman Ali','file', 'CRE-501', '2026-11-30 14:51:41+03', 5),
+    (22, 6, 32, 'Fadumo Mohamed','file', 'CRE-502', '2026-11-30 14:51:41+03', 5),
+    (23, 6, 33, 'Ibrahim Hassan','file', 'CRE-503', '2026-11-30 14:51:41+03', 5),
+    (24, 7, 36, 'Juma Mweni',    'file', 'CRE-601', '2026-11-30 14:51:41+03', 5),
+    (25, 7, 37, 'Asha Juma',     'file', 'CRE-602', '2026-11-30 14:51:41+03', 5),
+    (26, 7, 38, 'Hamis Said',    'file', 'CRE-603', '2026-11-30 14:51:41+03', 5),
+    (27, 8, 41, 'Kipchumba Koech','file','CRE-701', '2026-11-30 14:51:41+03', 5),
+    (28, 8, 42, 'Chepkorir Mutai','file','CRE-702', '2026-11-30 14:51:41+03', 5),
+    (29, 8, 43, 'Kiprotich Bett','file', 'CRE-703', '2026-11-30 14:51:41+03', 5),
+    (30, 9, 46, 'Samuel Maina',  'file', 'CRE-801', '2026-11-30 14:51:41+03', 5),
+    (31, 9, 47, 'Grace Wanjiku', 'file', 'CRE-802', '2026-11-30 14:51:41+03', 5),
+    (32, 9, 48, 'Peter Karanja', 'file', 'CRE-803', '2026-11-30 14:51:41+03', 5);
+
 -- Sequence alignment ----------------------------------------------------
 -- Every table's id is an identity column. Inserting an explicit id with
 -- OVERRIDING SYSTEM VALUE leaves the identity sequence exactly where it

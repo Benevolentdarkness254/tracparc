@@ -66,6 +66,30 @@ export function itemsForRole(role: AppRole): NavItem[] {
   return NAV_ITEMS.filter((item) => item.roles.includes(role));
 }
 
+// A phone bar fits five 64 px targets across 320 px. Roles with more destinations
+// keep four of them visible and move the rest behind "More", so no destination is
+// silently clipped at the edge of a scroll view.
+export const MOBILE_TAB_LIMIT = 5;
+export const MORE_ITEM: NavItem = {
+  key: 'more',
+  label: 'More',
+  icon: 'dots-horizontal',
+  route: '/more',
+  roles: [],
+};
+
+export function mobileNavSplit(role: AppRole): {
+  visible: NavItem[];
+  overflow: NavItem[];
+} {
+  const items = itemsForRole(role);
+  if (items.length <= MOBILE_TAB_LIMIT) return { visible: items, overflow: [] };
+  return {
+    visible: items.slice(0, MOBILE_TAB_LIMIT - 1),
+    overflow: items.slice(MOBILE_TAB_LIMIT - 1),
+  };
+}
+
 function NavButton({
   item,
   active,
@@ -148,6 +172,9 @@ export function AppNavigation({ role, testID }: { role: AppRole; testID?: string
     );
   }
 
+  const { visible, overflow } = mobileNavSplit(role);
+  const moreActive = pathname === '/more' || overflow.some((item) => isActive(item.route));
+
   return (
     <ScrollView
       testID={testID}
@@ -156,7 +183,7 @@ export function AppNavigation({ role, testID }: { role: AppRole; testID?: string
       style={[styles.tabBar, { backgroundColor: colors.card, borderTopColor: colors.outlineVariant }]}
       contentContainerStyle={styles.tabBarRow}
     >
-      {items.map((item) => (
+      {visible.map((item) => (
         <NavButton
           key={item.key}
           item={item}
@@ -165,6 +192,14 @@ export function AppNavigation({ role, testID }: { role: AppRole; testID?: string
           rail={false}
         />
       ))}
+      {overflow.length > 0 ? (
+        <NavButton
+          item={MORE_ITEM}
+          active={moreActive}
+          onPress={() => router.push('/more')}
+          rail={false}
+        />
+      ) : null}
     </ScrollView>
   );
 }
@@ -180,11 +215,15 @@ const styles = StyleSheet.create({
   },
   tabBarRow: {
     flexDirection: 'row',
+    flexGrow: 1,
     paddingBottom: spacing.sm,
     paddingTop: spacing.xs,
   },
   tabItem: {
-    minWidth: 72,
+    // Five tabs share the bar evenly instead of hugging the left edge.
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 64,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
