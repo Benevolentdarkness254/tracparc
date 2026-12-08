@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -26,7 +27,7 @@ func target(d Domain) targetSpec {
 	case Depots:
 		return targetSpec{
 			from:    "depots",
-			columns: "id, name, source, external_id",
+			columns: "id, name, source, latitude, longitude, external_id",
 			active:  "retired_at IS NULL",
 			orderBy: "id",
 		}
@@ -91,13 +92,20 @@ func scanRow(d Domain, rows pgx.Rows) (Row, error) {
 	case Depots:
 		var id int64
 		var name, source string
+		var lat, lon *float64
 		var ext *string
-		if err := rows.Scan(&id, &name, &source, &ext); err != nil {
+		if err := rows.Scan(&id, &name, &source, &lat, &lon, &ext); err != nil {
 			return nil, err
 		}
 		r["name"] = name
 		r["source"] = source
 		r["id"] = fmt.Sprint(id)
+		if lat != nil {
+			r["latitude"] = strconv.FormatFloat(*lat, 'f', -1, 64)
+		}
+		if lon != nil {
+			r["longitude"] = strconv.FormatFloat(*lon, 'f', -1, 64)
+		}
 		if ext != nil {
 			r["external_id"] = *ext
 		}

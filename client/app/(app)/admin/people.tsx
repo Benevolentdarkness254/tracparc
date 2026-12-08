@@ -23,6 +23,7 @@ import {
 import { useTheme } from '../../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../../src/theme/tokens';
 import { useAuthStore } from '../../../src/lib/auth/authStore';
+import { formatDate } from '../../../src/lib/format/datetime';
 import { apiErrorMessage } from '../../../src/lib/api/client';
 import { useWorkspaceSaccos } from '../../../src/features/workspace/useWorkspace';
 import {
@@ -72,15 +73,6 @@ function ToneChip({ label, tone, testID }: { label: string; tone: Tone; testID?:
       <Text style={[type.labelSm, { color: palette.fg }]}>{label}</Text>
     </View>
   );
-}
-
-// A plain ISO date. Deliberately not toLocaleDateString: the same roster must
-// read identically on device and web, and Hermes does not always ship Intl.
-function isoDate(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export default function PeopleScreen() {
@@ -233,8 +225,8 @@ export default function PeopleScreen() {
         </View>
 
         <FormField
-          label="Note for your next action"
-          placeholder="Why you are doing it — recorded on the audit line"
+          label="Reason (optional)"
+          placeholder="Why this membership changed — recorded on the audit line"
           value={note}
           onChangeText={setNote}
           testID="people-note"
@@ -295,7 +287,7 @@ export default function PeopleScreen() {
               <DataRow label="Phone" value={p.phone} testID={`person-phone-${p.user_id}`} />
               <DataRow
                 label="Joined"
-                value={isoDate(p.joined_at)}
+                value={formatDate(p.joined_at)}
                 testID={`person-joined-${p.user_id}`}
               />
               {p.last_event ? (
@@ -305,7 +297,7 @@ export default function PeopleScreen() {
                 >
                   {`${EVENT_VERB[p.last_event.action] ?? p.last_event.action} by ${
                     p.last_event.actor_name
-                  } · ${isoDate(p.last_event.at)}${
+                  } · ${formatDate(p.last_event.at)}${
                     p.last_event.note ? ` · “${p.last_event.note}”` : ''
                   }`}
                 </Text>

@@ -3,7 +3,6 @@
 // trail may reference the vehicle.
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Screen,
@@ -24,7 +23,6 @@ import type { CrewAssignment } from '../../../src/lib/api/endpoints';
 
 export default function CrewScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const role = useAuthStore((s) => s.identity?.role);
   const isStaff = role === 'depot_handler' || role === 'parcel_ops_manager';
@@ -188,7 +186,7 @@ export default function CrewScreen() {
   };
 
   return (
-    <Screen title="Crew" onBack={() => router.back()} testID="crew">
+    <Screen title="Crew" testID="crew">
       {query.isLoading ? (
         <LoadingState label="Loading the crew…" testID="crew-loading" />
       ) : query.isError ? (

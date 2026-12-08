@@ -62,6 +62,28 @@ function rowsFromGroups(groups: DraftGroup[]) {
   );
 }
 
+// View mode groups rates by destination: one row per destination, with a
+// size column per cell (S/M/L) instead of one tall row per rate.
+type ViewRow = {
+  key: string;
+  destination: string;
+  cells: { size: Size; fee: string }[];
+};
+
+function viewRowsFromRates(rows: Rate[]): ViewRow[] {
+  const byDestination = new Map<string, { size: Size; fee: string }[]>();
+  rows.forEach((row) => {
+    const list = byDestination.get(row.destination) ?? [];
+    list.push({ size: row.size_class as Size, fee: String(row.fee) });
+    byDestination.set(row.destination, list);
+  });
+  return Array.from(byDestination.entries()).map(([destination, cells]) => ({
+    key: destination,
+    destination,
+    cells,
+  }));
+}
+
 export default function RatesScreen() {
   const { colors } = useTheme();
   const queryClient = useQueryClient();
@@ -168,23 +190,24 @@ export default function RatesScreen() {
     setNotice('Destination retired — it will no longer be offered for dispatch.');
   }
 
-  const renderRow = ({ item, index }: { item: Rate; index: number }) => (
+  const rows = viewRowsFromRates(data ?? []);
+  const renderRow = ({ item, index }: { item: ViewRow; index: number }) => (
     <View
       testID={`rate-row-${index}`}
-      accessibilityLabel={`${item.destination}, ${item.size_class}, KES ${item.fee}`}
-      style={[
-        styles.row,
-        { backgroundColor: colors.card, borderBottomColor: colors.outlineVariant },
-      ]}
+      accessibilityLabel={`${item.destination}: ${item.cells.map((c) => `${c.size} ${c.fee}`).join(', ')}`}
+      style={[styles.row, { backgroundColor: colors.card, borderBottomColor: colors.outlineVariant }]}
     >
-      <Text style={[type.bodyMd, { color: colors.onSurface }]}>{item.destination}</Text>
-      <View
-        accessibilityLabel={`Size: ${item.size_class}`}
-        style={[styles.chip, { backgroundColor: colors.secondaryContainer }]}
-      >
-        <Text style={[type.labelSm, { color: colors.onSecondaryContainer }]}>{item.size_class}</Text>
-      </View>
-      <Text style={[type.labelMd, styles.fee, { color: colors.onSurface }]}>{`KES ${item.fee}`}</Text>
+      <Text style={[type.labelMd, { color: colors.onSurface }]}>{item.destination}</Text>
+      {item.cells.map((cell) => (
+        <View
+          key={cell.size}
+          accessibilityLabel={`Size: ${cell.size}`}
+          style={[styles.chip, { backgroundColor: colors.secondaryContainer }]}
+        >
+          <Text style={[type.labelSm, { color: colors.onSecondaryContainer }]}>{cell.size}</Text>
+          <Text style={[type.labelMd, { color: colors.onSurface }]}>{`KES ${cell.fee}`}</Text>
+        </View>
+      ))}
     </View>
   );
 
@@ -287,10 +310,10 @@ export default function RatesScreen() {
           />
         </ScrollView>
       ) : (
-        <FlashList<Rate>
-          data={data ?? []}
+        <FlashList<ViewRow>
+          data={rows}
           renderItem={renderRow}
-          keyExtractor={(item, index) => `${item.destination}-${item.size_class}-${index}`}
+          keyExtractor={(item) => item.key}
           style={styles.list}
           testID="rates-list"
         />

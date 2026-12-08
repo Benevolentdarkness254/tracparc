@@ -36,6 +36,8 @@ export default function AccountScreen() {
   const name = profile.data?.name;
   const phone = profile.data?.phone;
   const list = memberships.data?.memberships ?? [];
+  // Staff hold exactly one membership; the memberships payload carries its name,
+  // so nobody has to read an internal SACCO id.
   const saccoValue =
     scope === 'platform'
       ? 'All SACCOs'
@@ -43,7 +45,8 @@ export default function AccountScreen() {
         ? list.length === 1
           ? list[0]?.sacco_name ?? '—'
           : `${list.length} SACCOs`
-        : identity?.saccoId ?? '—';
+        : list[0]?.sacco_name ??
+          (identity?.saccoId && identity.saccoId !== '0' ? `SACCO ${identity.saccoId}` : '—');
 
   return (
     <Screen title="Account" onBack={() => router.back()} testID="account-screen">
@@ -68,7 +71,6 @@ export default function AccountScreen() {
         <DataRow label="Role" value={roleLabel(role)} testID="account-detail-role" />
         <DataRow label="SACCO" value={saccoValue} testID="account-detail-sacco" />
         <DataRow label="Workspace" value={SCOPE_LABELS[scope ?? ''] ?? '—'} testID="account-detail-scope" />
-        <DataRow label="Account ID" value={identity?.userId ?? '—'} testID="account-detail-id" />
       </Card>
 
       {/* Belonging is per SACCO (D17); a customer can deal with more than one. */}

@@ -15,6 +15,7 @@ import {
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { radius, spacing, type } from '../../src/theme/tokens';
 import { useLoyalty } from '../../src/features/loyalty/useLoyalty';
+import { formatDateTime } from '../../src/lib/format/datetime';
 import type { LoyaltyEntry } from '../../src/lib/api/endpoints';
 
 export default function LoyaltyScreen() {
@@ -28,7 +29,7 @@ export default function LoyaltyScreen() {
     return (
       <View
         testID={`loyalty-entry-${index}`}
-        accessibilityLabel={`${signed} points, ${item.reason}, ${item.created_at}`}
+        accessibilityLabel={`${signed} points, ${item.reason}, ${formatDateTime(item.created_at)}`}
         style={[
           styles.row,
           { backgroundColor: colors.card, borderBottomColor: colors.outlineVariant },
@@ -37,7 +38,7 @@ export default function LoyaltyScreen() {
         <Text style={[type.labelMd, styles.delta, { color: colors.primary }]}>{signed}</Text>
         <View style={styles.entryBody}>
           <Text style={[type.bodyMd, { color: colors.onSurface }]}>{item.reason}</Text>
-          <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{item.created_at}</Text>
+          <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{formatDateTime(item.created_at)}</Text>
         </View>
       </View>
     );

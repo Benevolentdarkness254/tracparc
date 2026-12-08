@@ -4,6 +4,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
+import { formatDateTime } from '../../../src/lib/format/datetime';
 import {
   Screen,
   EmptyState,
@@ -59,7 +60,7 @@ export default function RegistryHistoryScreen() {
   const renderRow = ({ item, index }: { item: ImportReportRow; index: number }) => (
     <View
       testID={`history-row-${item.id}`}
-      accessibilityLabel={`${item.domain} import, ${item.outcome}, ${item.created_at}`}
+      accessibilityLabel={`${item.domain} import, ${item.outcome}, ${formatDateTime(item.created_at)}`}
       style={[
         styles.row,
         { backgroundColor: colors.card, borderBottomColor: colors.outlineVariant },
@@ -85,7 +86,7 @@ export default function RegistryHistoryScreen() {
       <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
         {`new ${item.counts?.new ?? 0} · updated ${item.counts?.updated ?? 0} · conflict ${item.counts?.conflict ?? 0} · unchanged ${item.counts?.unchanged ?? 0}`}
       </Text>
-      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{item.created_at}</Text>
+      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{formatDateTime(item.created_at)}</Text>
     </View>
   );
 

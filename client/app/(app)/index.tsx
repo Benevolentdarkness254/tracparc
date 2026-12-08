@@ -462,6 +462,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     minHeight: 88,
     justifyContent: 'space-between',
+    borderWidth: 1,
   },
   shortcutIcon: {
     width: 40,

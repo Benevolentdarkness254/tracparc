@@ -4,6 +4,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
+import { formatDateTime } from '../lib/format/datetime';
 import { radius, spacing, type } from '../theme/tokens';
 
 export interface TimelineEvent {
@@ -27,9 +28,7 @@ const EVENT_LABELS: Record<string, string> = {
 
 function formatAt(at?: string): string {
   if (!at) return '';
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return at;
-  return d.toLocaleString();
+  return formatDateTime(at);
 }
 
 export function Timeline({

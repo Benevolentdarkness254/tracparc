@@ -1,5 +1,6 @@
-// Staff onboarding (D19): the public profile, the counter link, and the staff
-// invitations that are the only way a SACCO role is granted.
+// Staff invitations (D19): the only way a SACCO role is granted. The SACCO's
+// public profile and counter link live on their own screen — same audience,
+// different job.
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -26,11 +27,8 @@ import { normalizeKePhone } from '../../../src/lib/phone';
 import { roleLabel } from '../../../src/lib/roleLabels';
 import {
   useCreateInvitation,
-  useOnboardingLink,
-  usePutSaccoProfile,
   useRevokeInvitation,
   useRetireStaff,
-  useSaccoProfile,
   useStaffInvitations,
 } from '../../../src/features/onboarding/useOnboarding';
 
@@ -76,30 +74,9 @@ export default function StaffOnboardingScreen() {
     };
   }, [isPlatform]);
 
-  const profile = useSaccoProfile(saccoId);
-  const link = useOnboardingLink(saccoId);
   const invitations = useStaffInvitations(saccoId);
-
-  const [name, setName] = useState<string | null>(null);
-  const [tagline, setTagline] = useState<string | null>(null);
-  const [contact, setContact] = useState<string | null>(null);
-  const [pub, setPub] = useState<boolean | null>(null);
-  const [savingProfile, setSavingProfile] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Seed once per target; a refetch must not overwrite an edit.
-  const target = saccoId ? String(saccoId) : 'own';
-  const seededFor = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    const row = profile.data;
-    if (!row || seededFor.current === target) return;
-    seededFor.current = target;
-    setName(row.name);
-    setTagline(row.tagline);
-    setContact(row.contact_phone);
-    setPub(row.public_signup);
-  }, [profile.data, target]);
 
   const [inviteName, setInviteName] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
@@ -110,7 +87,6 @@ export default function StaffOnboardingScreen() {
   const createInvite = useCreateInvitation();
   const revokeInvite = useRevokeInvitation();
   const retire = useRetireStaff();
-  const putProfile = usePutSaccoProfile();
 
   const roleOptions: SelectOption[] = useMemo(
     () =>
@@ -127,33 +103,6 @@ export default function StaffOnboardingScreen() {
 
   const rows = invitations.data ?? [];
   const pending = rows.filter((r) => r.status === 'pending');
-
-  async function onSaveProfile() {
-    if (!name || name.trim().length === 0) {
-      setError('The SACCO name is required');
-      return;
-    }
-    if (contact && contact.trim().length > 0 && !normalizeKePhone(contact)) {
-      setError('Contact phone must be a Kenyan number (+254...)');
-      return;
-    }
-    setSavingProfile(true);
-    setError(null);
-    try {
-      await putProfile.mutateAsync({
-        name: name.trim(),
-        tagline: tagline ?? '',
-        contact_phone: contact ?? '',
-        public_signup: pub ?? true,
-        ...(saccoId ? { sacco_id: saccoId } : {}),
-      });
-      setNotice('Public profile saved.');
-    } catch (err) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setSavingProfile(false);
-    }
-  }
 
   async function onInvite() {
     const phone = normalizeKePhone(invitePhone);
@@ -191,7 +140,7 @@ export default function StaffOnboardingScreen() {
   }
 
   return (
-    <Screen title="Staff onboarding" testID="staff-onboarding-screen">
+    <Screen title="Staff" testID="staff-onboarding-screen">
       <View style={styles.container}>
         {isPlatform ? (
           <SelectField
@@ -204,79 +153,12 @@ export default function StaffOnboardingScreen() {
           />
         ) : null}
 
-        <Text style={[type.headlineSm, { color: colors.onSurface }]}>Public profile</Text>
-        {profile.isLoading ? <LoadingState testID="staff-profile-loading" /> : null}
-        {profile.isError ? (
-          <ErrorState
-            message="The SACCO profile could not be loaded."
-            onRetry={() => void profile.refetch()}
-            testID="staff-profile-error"
-          />
-        ) : null}
-        {profile.data ? (
-          <Card testID="staff-profile-card">
-            <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
-              Address: /s/{profile.data.slug} (fixed — it is printed on QR codes)
-            </Text>
-            <FormField
-              label="SACCO name"
-              value={name ?? ''}
-              onChangeText={setName}
-              required
-              testID="staff-profile-name"
-            />
-            <FormField
-              label="Tagline"
-              placeholder="Nairobi to Kisumu, parcel by parcel."
-              value={tagline ?? ''}
-              onChangeText={setTagline}
-              testID="staff-profile-tagline"
-            />
-            <FormField
-              label="Contact phone"
-              placeholder="+254700000001"
-              value={contact ?? ''}
-              onChangeText={setContact}
-              keyboardType="phone-pad"
-              error={error ?? undefined}
-              testID="staff-profile-contact"
-            />
-            <SelectField
-              label="Accepting new customers"
-              value={pub === false ? 'no' : 'yes'}
-              options={[
-                { value: 'yes', label: 'Yes — anyone can join' },
-                { value: 'no', label: 'No — closed for now' },
-              ]}
-              onSelect={(v) => setPub(v === 'yes')}
-              testID="staff-profile-public"
-            />
-            <PrimaryButton
-              title="Save profile"
-              onPress={onSaveProfile}
-              loading={savingProfile}
-              disabled={savingProfile}
-              fullWidth
-              testID="staff-profile-save"
-            />
-          </Card>
-        ) : null}
-
-        {link.data ? (
-          <Card testID="staff-link-card">
-            <Text style={[type.labelMd, { color: colors.onSurface }]}>Counter link</Text>
-            <DataRow label="Path" value={link.data.path} testID="staff-link-path" />
-            <DataRow
-              label="Public signup"
-              value={link.data.public_signup ? 'Open' : 'Closed'}
-              testID="staff-link-open"
-            />
-            <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
-              Show the QR code for this path at the counter. A customer scans it, proves their phone
-              and joins — no staff action needed.
-            </Text>
-          </Card>
-        ) : null}
+        <SecondaryButton
+          title="Public profile & counter link"
+          onPress={() => router.push('/admin/staff-profile')}
+          fullWidth
+          testID="staff-profile-entry"
+        />
 
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Staff invitations</Text>
         <Card testID="staff-invite-card">
@@ -384,12 +266,6 @@ export default function StaffOnboardingScreen() {
           </Text>
         ) : null}
 
-        <SecondaryButton
-          title="Back"
-          onPress={() => router.back()}
-          fullWidth
-          testID="staff-onboarding-back"
-        />
       </View>
       <Snackbar message={notice ?? ''} visible={!!notice} onDismiss={() => setNotice(null)} testID="staff-onboarding-snackbar" />
       <Snackbar message={error ?? ''} visible={!!error} onDismiss={() => setError(null)} testID="staff-onboarding-error" />

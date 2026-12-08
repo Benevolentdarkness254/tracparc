@@ -20,9 +20,16 @@ import { useAuthStore } from '../../../src/lib/auth/authStore';
 import { apiErrorMessage } from '../../../src/lib/api/client';
 import { useConfigState, useConflicts } from '../../../src/features/registry/useRegistry';
 import { useSwitchWorkspace, useWorkspaceSaccos } from '../../../src/features/workspace/useWorkspace';
+import { formatDateTime } from '../../../src/lib/format/datetime';
 
 const ADMIN_ROLES = ['tech_admin', 'parcel_ops_manager'];
 type Tone = 'neutral' | 'danger' | 'success';
+
+const MODE_LABELS: Record<string, string> = {
+  api: 'API',
+  file: 'CSV file',
+  manual: 'Manual',
+};
 
 // Local status pill (the shared StatusChip covers parcel statuses): colours from
 // the resolved theme, geometry from tokens.
@@ -185,7 +192,7 @@ export default function RegistryIndexScreen() {
                 {row.domain}
               </Text>
               <View style={styles.rowMeta}>
-                <ToneChip label={row.mode} tone="neutral" testID={`registry-mode-${row.domain}`} />
+                <ToneChip label={MODE_LABELS[row.mode] ?? row.mode} tone="neutral" testID={`registry-mode-${row.domain}`} />
                 <ToneChip
                   label={row.stale ? 'Stale' : 'Fresh'}
                   tone={row.stale ? 'danger' : 'success'}
@@ -194,7 +201,7 @@ export default function RegistryIndexScreen() {
               </View>
               <DataRow
                 label="Last import"
-                value={row.last_import_at ?? 'Never'}
+                value={row.last_import_at ? formatDateTime(row.last_import_at) : 'Never'}
                 testID={`registry-last-${row.domain}`}
               />
             </Card>
@@ -208,6 +215,7 @@ export default function RegistryIndexScreen() {
 const styles = StyleSheet.create({
   workspace: { marginBottom: spacing.md, gap: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
+
   list: { gap: spacing.md },
   row: { gap: spacing.xs },
   rowMeta: { flexDirection: 'row', gap: spacing.sm },

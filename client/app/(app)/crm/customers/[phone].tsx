@@ -15,6 +15,7 @@ import {
 import { useTheme } from '../../../../src/theme/ThemeProvider';
 import { spacing, type } from '../../../../src/theme/tokens';
 import { useAuthStore } from '../../../../src/lib/auth/authStore';
+import { formatDateTime } from '../../../../src/lib/format/datetime';
 import { CRM_OPS_ROLE, useCrmCustomer } from '../../../../src/features/crm/useCrm';
 
 interface RecentParcel {
@@ -48,7 +49,7 @@ export default function CrmCustomerScreen() {
   const renderRow = ({ item, index }: { item: RecentParcel; index: number }) => (
     <View
       testID={`crm-recent-row-${index}`}
-      accessibilityLabel={`${item.code}, ${item.status}, ${item.created_at}`}
+      accessibilityLabel={`${item.code}, ${item.status}, ${formatDateTime(item.created_at)}`}
       style={[
         styles.row,
         { backgroundColor: colors.card, borderBottomColor: colors.outlineVariant },
@@ -56,7 +57,7 @@ export default function CrmCustomerScreen() {
     >
       <Text style={[type.labelMd, { color: colors.onSurface }]}>{item.code}</Text>
       <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{item.status}</Text>
-      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{item.created_at}</Text>
+      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{formatDateTime(item.created_at)}</Text>
     </View>
   );
 

@@ -85,19 +85,20 @@ export default function Login() {
         {
           backgroundColor: colors.primaryContainer,
           borderRadius: radius.lg,
-          padding: isMobile ? spacing.lg : spacing.xl,
+          // A phone has ~360 px above the fold; keep the hero short.
+          padding: isMobile ? spacing.md : spacing.xl,
         },
       ]}
     >
       <View style={styles.mark}>
-        <BrandLogo width={56} testID="login-logo" />
+        <BrandLogo width={isMobile ? 40 : 56} testID="login-logo" />
       </View>
       <Host matchContents colorScheme={isDark ? 'dark' : 'light'}>
         <ExpoText
           textStyle={{
             color: colors.onPrimaryContainer,
             fontFamily: type.headlineXl.fontFamily,
-            fontSize: isMobile ? 28 : type.headlineXl.fontSize,
+            fontSize: isMobile ? 22 : type.headlineXl.fontSize,
             fontWeight: '700',
             letterSpacing: type.headlineXl.letterSpacing,
           }}
@@ -258,7 +259,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   hero: { alignItems: 'flex-start' },
   mark: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
-  featureRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },
+  featureRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
   feature: { borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   form: {},
   themeRow: { marginTop: spacing.xl, alignItems: 'center' },
